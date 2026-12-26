@@ -4,7 +4,7 @@ A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 
 ## Features
 
-- Black background, clock, date and greeting
+- Solid black background, clock, date and greeting
 - A dock with the focused app's name above it; scroll down for all other apps
 - 3 to 7 apps per row
 - Reorder, hide and inspect apps
