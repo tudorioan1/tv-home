@@ -3,6 +3,8 @@
 A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 <img width="1136" height="657" alt="image" src="https://github.com/user-attachments/assets/05d8a7c5-c04f-4564-a197-7d8ffd46ab03" />
 
+> This app may be unstable. Author: [tudorioan1](https://github.com/tudorioan1)
+
 ## Features
 
 - Solid black background, clock, date and greeting
@@ -20,7 +22,7 @@ A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 | Press Down from the dock | Show all apps |
 | Press Back | Return to the dock |
 | Press Settings | TV settings |
-| Hold Settings | Launcher settings (apps per row, show hidden apps) |
+| Hold Settings | Launcher settings (apps per row, hidden apps, default launcher, about) |
 
 The first row is the dock. To move an app, choose Move, use the D-pad, then press OK.
 
@@ -53,6 +55,14 @@ Enable ADB debugging on the TV, then:
 
 Press Home and pick TV Home. Some TVs do not allow replacing the stock launcher this way;
 you can then open TV Home from the app list.
+
+## Set as default launcher
+
+Use Launcher settings > Set as default launcher. If the TV does not offer it, try:
+
+    adb shell cmd package set-home-activity com.tudorioan1.tvhome/.MainActivity
+
+Some TVs still force the stock launcher.
 
 ## Test the Rust core
 
