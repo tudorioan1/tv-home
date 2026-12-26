@@ -1,0 +1,63 @@
+# TV Home
+
+A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
+
+## Features
+
+- Black background, clock, date and greeting
+- A dock with the focused app's name above it; scroll down for all other apps
+- 3 to 7 apps per row
+- Reorder, hide and inspect apps
+- HDMI input switcher, network indicator, shortcut to TV settings
+
+## Controls
+
+| Action | Result |
+| --- | --- |
+| Press OK on an app | Open it |
+| Hold OK on an app | Move, App Info, Hide |
+| Press Down from the dock | Show all apps |
+| Press Back | Return to the dock |
+| Press Settings | TV settings |
+| Hold Settings | Launcher settings (apps per row, show hidden apps) |
+
+The first row is the dock. To move an app, choose Move, use the D-pad, then press OK.
+
+## Requirements
+
+- Android 8.0 (API 26) or newer on the TV
+- JDK 17
+- Android SDK: platform 34, build-tools 34.0.0 and an NDK
+- Rust (rustup) and cargo-ndk
+
+## Build
+
+    rustup target add armv7-linux-androideabi aarch64-linux-android
+    cargo install cargo-ndk
+    echo "sdk.dir=$HOME/Android/Sdk" > local.properties
+    ./build.sh
+
+The APK is written to `TVHome.apk`. If your default Java is not 17:
+
+    env JAVA_HOME=/path/to/jdk-17 ./build.sh
+
+On Fedora, JDK 17 is `temurin-17-jdk` from the Adoptium repository.
+
+## Install
+
+Enable ADB debugging on the TV, then:
+
+    adb connect TV_IP
+    adb install -r TVHome.apk
+
+Press Home and pick TV Home. Some TVs do not allow replacing the stock launcher this way;
+you can then open TV Home from the app list.
+
+## Test the Rust core
+
+    cargo test --manifest-path rust/Cargo.toml
+
+## Project layout
+
+    app/    Kotlin UI
+    rust/   app ordering logic, called through JNI
