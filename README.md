@@ -3,7 +3,7 @@
 A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 <img width="1136" height="657" alt="image" src="https://github.com/user-attachments/assets/05d8a7c5-c04f-4564-a197-7d8ffd46ab03" />
 
-> This app may be unstable. Author: [tudorioan1](https://github.com/tudorioan1)
+> This app may be unstable. Still under development (WIP).
 
 ## Features
 
