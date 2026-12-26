@@ -2,8 +2,10 @@ package com.tudorioan1.tvhome
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -12,6 +14,7 @@ import android.media.tv.TvInputManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -20,6 +23,8 @@ import android.view.View
 import android.widget.*
 
 private class App(val id: String, val name: String, val art: Drawable, val wide: Boolean, val intent: Intent)
+
+private const val HOME_REQUEST = 1
 
 class MainActivity : Activity() {
     private lateinit var grid: LinearLayout
@@ -35,6 +40,7 @@ class MainActivity : Activity() {
     private var hidden: Set<String>
         get() = prefs.getStringSet("hidden", emptySet())!!.toSet()
         set(value) = prefs.edit().putStringSet("hidden", value).apply()
+    private var promptOpen = false
     private var moving: String? = null
     private var apps = listOf<App>()
     private var order: List<String>
@@ -124,6 +130,7 @@ class MainActivity : Activity() {
         }
         apps = loadApps()
         showApps()
+        promptForDefault()
     }
 
     override fun onPause() {
@@ -302,15 +309,89 @@ class MainActivity : Activity() {
     private fun showLauncherSettings() {
         AlertDialog.Builder(this)
             .setTitle("Launcher settings")
-            .setItems(arrayOf("Apps per row: $columns", "Show hidden apps")) { _, item ->
-                if (item == 0) {
-                    pickColumns()
-                } else {
-                    hidden = emptySet()
-                    apps = loadApps()
-                    showApps()
+            .setItems(arrayOf(
+                "Apps per row: $columns", "Show hidden apps",
+                if (isDefault()) "Default launcher: yes" else "Set as default launcher", "About")) { _, item ->
+                when (item) {
+                    0 -> pickColumns()
+                    1 -> {
+                        hidden = emptySet()
+                        apps = loadApps()
+                        showApps()
+                    }
+                    2 -> if (!isDefault()) requestDefault()
+                    else -> showAbout()
                 }
             }
+            .show()
+    }
+
+    private fun isDefault(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    private fun promptForDefault() {
+        if (promptOpen || isDefault()) return
+        if (System.currentTimeMillis() < prefs.getLong("askAfter", 0)) return
+        promptOpen = true
+        val question = text(18f, "Do you want to set TV Home as the default launcher for this TV?").apply {
+            setPadding(dp(24), dp(20), dp(24), dp(8))
+        }
+        val day = 24 * 60 * 60 * 1000L
+        fun askAgain(time: Long) = prefs.edit().putLong("askAfter", time).apply()
+        AlertDialog.Builder(this)
+            .setCustomTitle(question)
+            .setItems(arrayOf("Yes", "No", "Maybe later", "Don't show again")) { _, choice ->
+                when (choice) {
+                    0 -> requestDefault()
+                    1 -> askAgain(System.currentTimeMillis() + 7 * day)
+                    2 -> askAgain(System.currentTimeMillis() + day)
+                    else -> askAgain(Long.MAX_VALUE)
+                }
+            }
+            .setOnCancelListener { askAgain(System.currentTimeMillis() + day) }
+            .setOnDismissListener { promptOpen = false }
+            .show()
+    }
+
+    /** Android 10+ has a system dialog for this; many TVs lack it, so fall back to Home settings. */
+    private fun requestDefault() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                val asked = runCatching {
+                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), HOME_REQUEST)
+                }
+                if (asked.isSuccess) return
+            }
+        }
+        openHomeSettings()
+    }
+
+    @Deprecated("Deprecated in Activity")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request == HOME_REQUEST && result != RESULT_OK && !isDefault()) openHomeSettings()
+    }
+
+    private fun openHomeSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }.onFailure {
+            AlertDialog.Builder(this)
+                .setTitle("Not available on this TV")
+                .setMessage("This TV has no launcher setting. See the README for the ADB method.")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
+    private fun showAbout() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        AlertDialog.Builder(this)
+            .setTitle("About TV Home")
+            .setMessage("Version $version\n\nThis app may be unstable.\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1")
+            .setPositiveButton("OK", null)
             .show()
     }
 
