@@ -3,6 +3,7 @@ package com.tudorioan1.tvhome
 import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -27,6 +29,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
 import android.widget.*
 
@@ -44,6 +47,10 @@ class MainActivity : Activity() {
     private var allHeader: View? = null
     private var browsingRow = 0
     private var scrolling: ObjectAnimator? = null
+    private var firstRow = 1
+    private var rowsBelow: Int
+        get() = prefs.getInt("rowsBelow", 2)
+        set(value) = prefs.edit().putInt("rowsBelow", value).apply()
     private var iconsOnly: Boolean
         get() = prefs.getBoolean("iconsOnly", false)
         set(value) = prefs.edit().putBoolean("iconsOnly", value).apply()
@@ -141,7 +148,7 @@ class MainActivity : Activity() {
         grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(8), dp(8), dp(8), dp(80))
         }
         scroller = object : ScrollView(this) {
             override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect) = 0
@@ -213,18 +220,30 @@ class MainActivity : Activity() {
         spacer.visibility = if (browsing) View.GONE else View.VISIBLE
         allHeader?.visibility = if (browsing) View.VISIBLE else View.INVISIBLE
         val params = scroller.layoutParams as LinearLayout.LayoutParams
-        params.height = if (browsing) 0 else dockHeight
-        params.weight = if (browsing) 1f else 0f
+        val rowHeight = dockHeight - dp(28)
+        val headerHeight = allHeader?.height ?: 0
+        val root = scroller.parent as View
+        val free = root.height - root.paddingTop - title.height -
+            (root as LinearLayout).getChildAt(0).height - headerHeight
+        val totalBelow = (tiles.size - 1) / columns
+        val visible = minOf(rowsBelow, totalBelow, maxOf(1, free / rowHeight)).coerceAtLeast(1)
+        firstRow = if (browsing) {
+            firstRow.coerceIn(maxOf(1, row - visible + 1), row)
+                .coerceAtMost(maxOf(1, totalBelow - visible + 1))
+        } else 1
+        params.height = if (browsing) headerHeight + visible * rowHeight else dockHeight
+        params.weight = 0f
         scroller.layoutParams = params
         // Scroll after the new layout is measured, so no gap is left above the dock.
         scroller.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 scroller.viewTreeObserver.removeOnPreDrawListener(this)
                 // The "All apps" header is child 1, so row n is child n + 1.
-                val y = when (browsingRow) {
-                    0 -> 0
-                    1 -> grid.getChildAt(1)?.top ?: 0
-                    else -> grid.getChildAt(browsingRow + 1)?.top ?: 0
+                // Child 1 is the "All apps" header, so row n is child n + 1.
+                val y = when {
+                    browsingRow == 0 -> 0
+                    firstRow == 1 -> grid.getChildAt(1)?.top ?: 0
+                    else -> grid.getChildAt(firstRow + 1)?.top ?: 0
                 }
                 scrolling?.cancel()
                 if (animations && browsingRow > 0) {
@@ -436,75 +455,120 @@ class MainActivity : Activity() {
             .onFailure { Toast.makeText(this, "Can't open this", Toast.LENGTH_SHORT).show() }
     }
 
+    /** Side panel: OK changes a choice, Left and Right move a slider. Changes apply at once. */
     private fun showLauncherSettings() {
-        val shuffle = wallpaper.shuffle
-        val items = mutableListOf<Pair<String, () -> Unit>>(
-            "Apps per row: $columns" to { pickColumns() },
-            "Top buttons: ${if (iconsOnly) "icons only" else "icons and text"}" to {
+        val panel = Dialog(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(24))
+        }
+        var selected = 0
+        fun build() {
+            list.removeAllViews()
+            val rows = mutableListOf<View>()
+            list.addView(text(24f, "Settings").apply {
+                fontVariationSettings = "'wght' 500"
+                setPadding(dp(14), 0, 0, dp(4))
+            })
+            fun section(name: String) = list.addView(text(11f, name.uppercase()).apply {
+                alpha = 0.5f
+                letterSpacing = 0.12f
+                setPadding(dp(14), dp(18), 0, dp(6))
+            })
+            fun item(label: String, value: String, step: ((Int) -> Unit)? = null, click: () -> Unit = {}) {
+                val index = rows.size
+                val name = text(15f, label)
+                val state = text(14f, if (step != null) "‹  $value  ›" else value)
+                val row = LinearLayout(this).apply {
+                    setPadding(dp(14), dp(11), dp(14), dp(11))
+                    gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true
+                    addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(state)
+                    setOnFocusChangeListener { v, on ->
+                        if (on) selected = index
+                        v.background = if (on) rounded(Color.WHITE) else null
+                        name.setTextColor(if (on) Color.BLACK else Color.WHITE)
+                        state.setTextColor(if (on) Color.BLACK else Color.LTGRAY)
+                    }
+                    setOnClickListener {
+                        click()
+                        build()
+                    }
+                    if (step != null) setOnKeyListener { _, code, event ->
+                        val direction = when (code) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                            else -> 0
+                        }
+                        if (direction != 0 && event.action == KeyEvent.ACTION_DOWN) {
+                            step(direction)
+                            build()
+                        }
+                        direction != 0
+                    }
+                }
+                rows.add(row)
+                list.addView(row, LinearLayout.LayoutParams(-1, -2))
+            }
+            fun onOff(value: Boolean) = if (value) "On" else "Off"
+
+            section("Layout")
+            item("Apps per row", "$columns") {
+                columns = if (columns >= 7) 3 else columns + 1
+                showApps()
+            }
+            item("Rows under the dock", "$rowsBelow") { rowsBelow = rowsBelow % 3 + 1 }
+            item("Top buttons", if (iconsOnly) "Icons" else "Icons and text") {
                 iconsOnly = !iconsOnly
                 styleTopButtons()
-                showLauncherSettings()
-            },
-            "Animations: ${if (animations) "on" else "off"}" to {
-                animations = !animations
-                showLauncherSettings()
-            },
-            "Wallpaper: ${if (shuffle) "shuffle" else "black"}" to {
-                wallpaper.shuffle = !shuffle
-                showLauncherSettings()
-            })
-        if (shuffle) {
-            items.add("Change wallpaper: ${Wallpapers.INTERVALS[wallpaper.interval]}" to {
-                wallpaper.interval = (wallpaper.interval + 1) % Wallpapers.INTERVALS.size
-                showLauncherSettings()
-            })
-            items.add("Wallpaper blur: ${wallpaper.blur}" to { slider("Blur", wallpaper.blur, 10) { wallpaper.blur = it } })
-            items.add("Wallpaper opacity: ${wallpaper.opacity * 10}%" to {
-                slider("Opacity", wallpaper.opacity, 10) { wallpaper.opacity = it }
-            })
-        }
-        items.add("Dock opacity: ${dockOpacity * 10}%" to {
-            slider("Dock opacity", dockOpacity, 10) {
-                dockOpacity = it
-                grid.getChildAt(0)?.background = dockBackground()
             }
-        })
-        items.add("Show hidden apps" to {
-            hidden = emptySet()
-            apps = loadApps()
-            showApps()
-        })
-        items.add((if (isDefault()) "Default launcher: yes" else "Set as default launcher") to {
-            if (!isDefault()) requestDefault()
-        })
-        items.add("About" to { showAbout() })
-        AlertDialog.Builder(this)
-            .setTitle("Launcher settings")
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
-            .show()
-    }
-
-    /** Left and right change the value; the screen behind stays undimmed as a live preview. */
-    private fun slider(name: String, value: Int, max: Int, change: (Int) -> Unit) {
-        val bar = SeekBar(this).apply {
-            this.max = max
-            progress = value
-            keyProgressIncrement = 1
-            setPadding(dp(32), dp(16), dp(32), dp(16))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = change(progress)
-                override fun onStartTrackingTouch(bar: SeekBar) = Unit
-                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            section("Appearance")
+            item("Animations", onOff(animations)) { animations = !animations }
+            item("Dock opacity", "${dockOpacity * 10}%", { d ->
+                dockOpacity = (dockOpacity + d).coerceIn(0, 10)
+                grid.getChildAt(0)?.background = dockBackground()
             })
+            section("Wallpaper")
+            item("Background", if (wallpaper.shuffle) "Shuffle" else "Black") { wallpaper.shuffle = !wallpaper.shuffle }
+            if (wallpaper.shuffle) {
+                item("Change", Wallpapers.INTERVALS[wallpaper.interval]) {
+                    wallpaper.interval = (wallpaper.interval + 1) % Wallpapers.INTERVALS.size
+                }
+                item("Blur", "${wallpaper.blur}", { d -> wallpaper.blur = (wallpaper.blur + d).coerceIn(0, 10) })
+                item("Opacity", "${wallpaper.opacity * 10}%", { d ->
+                    wallpaper.opacity = (wallpaper.opacity + d).coerceIn(0, 10)
+                })
+            }
+            section("System")
+            item("Show hidden apps", "${hidden.size}") {
+                hidden = emptySet()
+                apps = loadApps()
+                showApps()
+            }
+            item("Default launcher", if (isDefault()) "Yes" else "Set") {
+                if (!isDefault()) {
+                    panel.dismiss()
+                    requestDefault()
+                }
+            }
+            item("About", "") { showAbout() }
+            rows[selected.coerceAtMost(rows.lastIndex)].requestFocus()
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(name)
-            .setView(bar)
-            .setPositiveButton("Done") { _, _ -> showLauncherSettings() }
-            .create()
-        dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        dialog.show()
-        bar.requestFocus()
+        panel.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        panel.setContentView(ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            background = rounded(0xF2161619.toInt())
+            addView(list)
+        })
+        build()
+        panel.show()
+        panel.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setGravity(Gravity.END)
+            setLayout(dp(360), -1)
+        }
     }
 
     private fun isDefault(): Boolean {
@@ -573,18 +637,6 @@ class MainActivity : Activity() {
             .setTitle("About TV Home")
             .setMessage("Version $version\n\nThis app may be unstable.\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1")
             .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun pickColumns() {
-        val choices = (3..7).toList()
-        AlertDialog.Builder(this)
-            .setTitle("Apps per row")
-            .setSingleChoiceItems(choices.map { "$it" }.toTypedArray(), choices.indexOf(columns)) { dialog, i ->
-                columns = choices[i]
-                dialog.dismiss()
-                showApps()
-            }
             .show()
     }
 
