@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private var browsingRow = 0
     private var scrolling: ObjectAnimator? = null
     private var firstRow = 1
+    private lateinit var weather: Weather
+    private lateinit var weatherView: TextView
     private var rowsBelow: Int
         get() = prefs.getInt("rowsBelow", 2)
         set(value) = prefs.edit().putInt("rowsBelow", value).apply()
@@ -65,6 +67,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context, intent: Intent) {
             updateGreeting()
             wallpaper.update()
+            updateWeather()
         }
     }
     private var focused: String? = null
@@ -130,6 +133,14 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
         })
         header.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
+        weather = Weather(prefs) { runOnUiThread { updateWeather() } }
+        weatherView = text(18f).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(8)
+            fontVariationSettings = "'wght' 400"
+            setPadding(0, 0, dp(12), 0)
+        }
+        header.addView(weatherView)
         header.addView(pill("Inputs", R.drawable.ic_input) { showInputs() })
         network = pill("Network", R.drawable.ic_wifi) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
         header.addView(network)
@@ -174,6 +185,7 @@ class MainActivity : Activity() {
         updateGreeting()
         registerReceiver(timeTick, IntentFilter(Intent.ACTION_TIME_TICK))
         wallpaper.update()
+        updateWeather()
         val cm = getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         val (label, icon) = when {
@@ -202,6 +214,50 @@ class MainActivity : Activity() {
         super.onPause()
         unregisterReceiver(timeTick)
         moving = null
+    }
+
+    private fun updateWeather() {
+        weather.refresh()
+        val temperature = if (weather.enabled) weather.temperature() else null
+        weatherView.visibility = if (temperature == null) View.GONE else View.VISIBLE
+        weatherView.text = temperature
+        if (temperature != null) weatherView.setCompoundDrawablesRelativeWithIntrinsicBounds(weather.icon(), 0, 0, 0)
+    }
+
+    private fun pickLocation(done: () -> Unit) {
+        val input = EditText(this).apply {
+            hint = "City name"
+            isSingleLine = true
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Weather location")
+            .setView(input)
+            .setPositiveButton("Search") { _, _ ->
+                val query = input.text.toString().trim()
+                if (query.isNotEmpty()) weather.search(query) { places ->
+                    runOnUiThread { showPlaces(places, done) }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        input.requestFocus()
+    }
+
+    private fun showPlaces(places: List<Place>?, done: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        if (places.isNullOrEmpty()) {
+            val problem = if (places == null) "Can't reach the weather service" else "No city found"
+            Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Choose a location")
+            .setItems(places.map { it.label }.toTypedArray()) { _, i ->
+                weather.choose(places[i])
+                updateWeather()
+                done()
+            }
+            .show()
     }
 
     private fun updateGreeting() {
@@ -550,6 +606,19 @@ class MainActivity : Activity() {
                     wallpaper.opacity = (wallpaper.opacity + d).coerceIn(0, 10)
                 })
             }
+            section("Weather")
+            choice("Weather", offOn, if (weather.enabled) 1 else 0) {
+                weather.enabled = it == 1
+                updateWeather()
+                if (weather.enabled && weather.place.isEmpty()) pickLocation { build() }
+            }
+            if (weather.enabled) {
+                item("Location", weather.place.substringBefore(",").ifEmpty { "Not set" }) { pickLocation { build() } }
+                choice("Temperature unit", listOf("Celsius", "Fahrenheit"), if (weather.fahrenheit) 1 else 0) {
+                    weather.fahrenheit = it == 1
+                    updateWeather()
+                }
+            }
             section("System")
             item("Show hidden apps", "${hidden.size}") {
                 hidden = emptySet()
@@ -645,7 +714,7 @@ class MainActivity : Activity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         AlertDialog.Builder(this)
             .setTitle("About TV Home")
-            .setMessage("Version $version\n\nThis app may be unstable.\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1")
+            .setMessage("Version $version\n\nThis app may be unstable.\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1\n\nWeather data by Open-Meteo.com (CC BY 4.0)")
             .setPositiveButton("OK", null)
             .show()
     }
