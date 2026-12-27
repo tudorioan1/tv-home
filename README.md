@@ -7,11 +7,19 @@ A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 
 ## Features
 
-- Solid black background, clock, date and greeting
+- clock, date and greeting
 - A dock with the focused app's name above it; scroll down for all other apps
 - 3 to 7 apps per row
 - Reorder, hide and inspect apps
 - HDMI input switcher, network indicator, shortcut to TV settings
+
+## Appearance
+
+- Wallpaper: black, or shuffle (every 10 minutes, 30 minutes or daily) with blur and opacity sliders
+- Top buttons as icons only, or icons and text
+- Animations can be turned off
+
+The font is Outfit (SIL Open Font License, see `third_party/`). Pictures in `app/src/main/assets/wallpapers` are not covered by this project's license.
 
 ## Controls
 
