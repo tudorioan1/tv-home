@@ -59,10 +59,26 @@ class Wallpapers(private val context: Context, private val view: ImageView, priv
     private fun day(time: Long) =
         java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
 
-    private fun load(name: String, radius: Int): Bitmap? {
-        // Blur works on a quarter-size copy, which is fast enough for weak TV hardware.
-        val options = BitmapFactory.Options().apply { inSampleSize = if (radius > 0) 4 else 1 }
-        val bitmap = context.assets.open("wallpapers/$name").use { BitmapFactory.decodeStream(it, null, options) }
+    /** Never decodes at full size: a large photo can exceed the memory or drawing limit of a TV. */
+    private fun load(name: String, radius: Int): Bitmap? = try {
+        decode(name, radius)
+    } catch (e: OutOfMemoryError) {
+        null
+    } catch (e: java.io.IOException) {
+        null
+    }
+
+    private fun decode(name: String, radius: Int): Bitmap? {
+        val path = "wallpapers/$name"
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.assets.open(path).use { BitmapFactory.decodeStream(it, null, options) }
+        // Blur works on a small copy, which is fast enough for weak TV hardware.
+        val limit = if (radius > 0) 640 else 1920
+        var sample = 1
+        while (maxOf(options.outWidth, options.outHeight) / sample > limit) sample *= 2
+        options.inSampleSize = sample
+        options.inJustDecodeBounds = false
+        val bitmap = context.assets.open(path).use { BitmapFactory.decodeStream(it, null, options) }
         if (bitmap == null || radius == 0) return bitmap
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
