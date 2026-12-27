@@ -6,5 +6,7 @@ object Core {
 
     external fun arrange(saved: String, installed: String): String
 
+    external fun blur(pixels: IntArray, width: Int, radius: Int)
+
     external fun move(list: String, id: String, step: Int): String
 }
