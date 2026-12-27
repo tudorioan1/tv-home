@@ -1,5 +1,6 @@
 package com.tudorioan1.tvhome
 
+import android.animation.ObjectAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var wallpaper: Wallpapers
     private var allHeader: View? = null
     private var browsingRow = 0
+    private var scrolling: ObjectAnimator? = null
     private var iconsOnly: Boolean
         get() = prefs.getBoolean("iconsOnly", false)
         set(value) = prefs.edit().putBoolean("iconsOnly", value).apply()
@@ -143,6 +145,8 @@ class MainActivity : Activity() {
         }
         scroller = object : ScrollView(this) {
             override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect) = 0
+            // No built-in D-pad scrolling either.
+            override fun executeKeyEvent(event: KeyEvent) = false
         }.apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -179,6 +183,15 @@ class MainActivity : Activity() {
         promptForDefault()
     }
 
+    /** Home pressed (or the launcher reopened): start again from the first dock app. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        focused = null
+        moving = null
+        tiles.firstOrNull()?.requestFocus()
+        showRow(0)
+    }
+
     override fun onPause() {
         super.onPause()
         unregisterReceiver(timeTick)
@@ -213,7 +226,12 @@ class MainActivity : Activity() {
                     1 -> grid.getChildAt(1)?.top ?: 0
                     else -> grid.getChildAt(browsingRow + 1)?.top ?: 0
                 }
-                if (animations && browsing) scroller.smoothScrollTo(0, y) else scroller.scrollTo(0, y)
+                scrolling?.cancel()
+                if (animations && browsingRow > 0) {
+                    scrolling = ObjectAnimator.ofInt(scroller, "scrollY", y).setDuration(200).apply { start() }
+                } else {
+                    scroller.scrollTo(0, y)
+                }
                 return true
             }
         })
