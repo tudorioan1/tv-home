@@ -1033,7 +1033,7 @@ class MainActivity : Activity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         AlertDialog.Builder(this)
             .setTitle("About TV Home")
-            .setMessage("Version $version\n\nThis app may be unstable.\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1\n\nWeather data by Open-Meteo.com (CC BY 4.0)")
+            .setMessage("Version $version\n\nAuthor: tudorioan1 on GitHub\ngithub.com/tudorioan1\n\nWeather data by Open-Meteo.com (CC BY 4.0)")
             .setPositiveButton("OK", null)
             .show()
     }
