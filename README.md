@@ -28,7 +28,7 @@ The font is Outfit (SIL Open Font License, see `third_party/`). Pictures in `app
 | --- | --- |
 | Press OK on an app | Open it |
 | Hold OK on an app | Move, App Info, Hide |
-| Press Right from the last app | Go to the page buttons (Home / Apps) |
+| Press Up from the apps | Go to the Home / Apps buttons |
 | Press Back | Return to Home |
 | Press Settings | TV settings |
 | Hold Settings | Launcher settings (apps per row, apps view, hidden apps, default launcher, about) |
@@ -90,3 +90,7 @@ Optional and off by default. Turn it on in Settings and search for your city. [W
 ## Your own wallpapers
 
 Replace the pictures in `app/src/main/assets/wallpapers/` with your own (JPG or PNG, ideally 1920x1080), then rebuild the APK and choose Wallpaper > Shuffle. Only publish pictures you have the right to share.
+
+## Dock
+
+Press **+** at the end of the dock to add an app, or hold OK on any app and choose Add to dock / Remove from dock. The Home and Apps buttons are at the top; press OK to switch pages.

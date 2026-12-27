@@ -65,6 +65,10 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
     private val tiles = mutableListOf<View>()
     private var page = 0
+    private lateinit var addButton: TextView
+    private var savedDock: List<String>?
+        get() = prefs.getString("dock", null)?.split(",")?.filter { it.isNotEmpty() }
+        set(value) = prefs.edit().putString("dock", value?.joinToString(",")).apply()
     private lateinit var scroller: ScrollView
     private lateinit var homePage: LinearLayout
     private lateinit var appsPage: LinearLayout
@@ -106,9 +110,13 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Bottom padding lifts the dock off the screen edge; the right side is for the page buttons.
-            setPadding(dp(40), dp(24), dp(88), dp(56))
+            setPadding(dp(40), dp(24), dp(40), 0)
         }
-        homePage = root
+        // Bottom padding lifts the dock off the screen edge.
+        homePage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(56))
+        }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val clock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         greeting = text(12f).apply {
@@ -132,7 +140,15 @@ class MainActivity : Activity() {
             fontVariationSettings = "'wght' 400"
             setTextColor(Color.LTGRAY)
         })
-        header.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(clock, LinearLayout.LayoutParams(-2, -2))
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        header.addView(LinearLayout(this).apply {
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = rounded(0x40202026)
+            addView(navButton(0, "Home", R.drawable.ic_home))
+            addView(navButton(1, "Apps", R.drawable.ic_apps))
+        })
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         weather = Weather(prefs) { runOnUiThread { updateWeather() } }
         weatherView = text(18f).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -149,28 +165,32 @@ class MainActivity : Activity() {
         })
         root.addView(header)
 
-        root.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        val pages = FrameLayout(this)
+        root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        pages.addView(homePage, -1, -1)
+        homePage.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
         title = text(34f).apply {
             setPadding(dp(16), dp(8), 0, dp(4))
             fontVariationSettings = "'wght' 500"
         }
-        root.addView(title)
+        homePage.addView(title)
         dockRow = LinearLayout(this).apply {
             clipChildren = false
             setPadding(dp(14), dp(6), dp(14), dp(6))
         }
-        root.addView(dockRow, LinearLayout.LayoutParams(-1, -2))
+        homePage.addView(dockRow, LinearLayout.LayoutParams(-1, -2))
 
         appsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(40), dp(32), dp(88), 0)
+            setPadding(0, dp(8), 0, 0)
             visibility = View.GONE
         }
-        appsTitle = text(28f, "Apps").apply {
-            setPadding(dp(16), 0, 0, dp(12))
-            fontVariationSettings = "'wght' 500"
+        appsTitle = text(14f).apply {
+            alpha = 0.7f
+            setPadding(dp(16), 0, 0, 0)
         }
         appsPage.addView(appsTitle)
+        pages.addView(appsPage, -1, -1)
         grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(32))
@@ -182,22 +202,12 @@ class MainActivity : Activity() {
         }
         appsPage.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val navigation = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = rounded(0x40202026)
-            addView(navButton(0, "Home", R.drawable.ic_home))
-            addView(navButton(1, "Apps", R.drawable.ic_apps))
-        }
         val photo = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(photo, -1, -1)
             addView(root, -1, -1)
-            addView(appsPage, -1, -1)
-            addView(navigation, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                marginEnd = dp(20)
-            })
+        })
         })
         wallpaper = Wallpapers(this, photo, prefs)
         showPage(0)
@@ -209,12 +219,9 @@ class MainActivity : Activity() {
         scaleType = ImageView.ScaleType.CENTER
         isFocusable = true
         setOnClickListener { showPage(index) }
-        // Moving onto a button is enough to open its page.
-        setOnFocusChangeListener { _, on ->
-            if (on) showPage(index)
-            styleNavigation()
-        }
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { setMargins(0, dp(3), 0, dp(3)) }
+        // Pages change on OK only, so moving through the header never switches them.
+        setOnFocusChangeListener { _, _ -> styleNavigation() }
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
         nav.add(this)
     }
 
@@ -236,13 +243,24 @@ class MainActivity : Activity() {
     }
 
     /** The app tiles of the page on screen. */
-    private fun pageTiles() = if (page == 0) tiles.take(dockRow.childCount) else tiles.drop(dockRow.childCount)
+    private fun pageTiles(): List<View> {
+        val inDock = (dockRow.childCount - 1).coerceAtLeast(0) // the last child is the + button
+        return if (page == 0) tiles.take(inDock) else tiles.drop(inDock)
+    }
 
     private val perRow get() = if (page == 1 && listView) 1 else columns
 
     private fun focusContent() {
+        if (current == addButton) {
+            if (down) when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> pageTiles().lastOrNull()?.requestFocus()
+                KeyEvent.KEYCODE_DPAD_UP -> nav[0].requestFocus()
+            }
+            return code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
+        }
         val list = pageTiles()
-        (list.firstOrNull { it.tag == focused } ?: list.firstOrNull())?.requestFocus()
+        val target = list.firstOrNull { it.tag == focused } ?: list.firstOrNull()
+        (target ?: if (page == 0) addButton else nav[1]).requestFocus()
     }
 
     override fun onResume() {
@@ -338,16 +356,8 @@ class MainActivity : Activity() {
         val current = currentFocus ?: return false
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
-        if (current in nav) {
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (down) focusContent()
-                return true
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true
-            return false
-        }
-        // Down from the top buttons goes to the dock, not to the page buttons.
-        if (pills.any { it.first == current } && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+        if (current in nav || pills.any { it.first == current }) {
+            if (code != KeyEvent.KEYCODE_DPAD_DOWN) return false
             if (down) focusContent()
             return true
         }
@@ -357,11 +367,14 @@ class MainActivity : Activity() {
         val target: View? = when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (index % perRow > 0) list[index - 1] else current
             KeyEvent.KEYCODE_DPAD_RIGHT ->
-                if (index % perRow < perRow - 1 && index < list.lastIndex) list[index + 1] else nav[page]
+                when {
+                    page == 0 && index == list.lastIndex -> addButton
+                    index % perRow < perRow - 1 && index < list.lastIndex -> list[index + 1]
+                    else -> current
+                }
             KeyEvent.KEYCODE_DPAD_UP -> when {
                 index >= perRow -> list[index - perRow]
-                page == 0 -> return false
-                else -> current
+                else -> nav[page]
             }
             KeyEvent.KEYCODE_DPAD_DOWN ->
                 if (index / perRow < list.lastIndex / perRow) list[minOf(index + perRow, list.lastIndex)] else current
@@ -388,17 +401,56 @@ class MainActivity : Activity() {
             }
             else -> return super.dispatchKeyEvent(event)
         }
-        // On Home an app can only be moved within the dock.
-        val position = apps.indexOfFirst { it.id == id }
-        if (page == 0 && position + step >= columns) return true
         if (event.action == KeyEvent.ACTION_DOWN && step != 0) {
-            val ids = Core.move(apps.joinToString(",") { it.id }, id, step)
-            val byId = apps.associateBy { it.id }
-            apps = ids.split(",").mapNotNull { byId[it] }
-            order = apps.map { it.id }
+            if (page == 0) {
+                savedDock = Core.move(dockIds().joinToString(","), id, step).split(",")
+            } else {
+                val ids = Core.move(apps.joinToString(",") { it.id }, id, step)
+                val byId = apps.associateBy { it.id }
+                apps = ids.split(",").mapNotNull { byId[it] }
+                order = apps.map { it.id }
+            }
             showApps()
         }
         return true
+    }
+
+    /** Installed apps in the dock; before the first change, the first apps of the list. */
+    private fun dockIds(): List<String> {
+        val installed = apps.map { it.id }
+        return (savedDock?.filter { it in installed } ?: installed).take(columns)
+    }
+
+    private fun removeFromDock(id: String) {
+        savedDock = dockIds() - id
+        showApps()
+    }
+
+    /** Adds an app; when the dock is full, asks which one it replaces. */
+    private fun addToDock(id: String) {
+        val dock = dockIds()
+        if (dock.size < columns) {
+            savedDock = dock + id
+            showApps()
+            Toast.makeText(this, "Added to dock", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = dock.map { dockId -> apps.first { it.id == dockId }.name }
+        AlertDialog.Builder(this)
+            .setTitle("Dock is full. Replace which app?")
+            .setItems(names.toTypedArray()) { _, i ->
+                savedDock = dock.toMutableList().also { it[i] = id }
+                showApps()
+            }
+            .show()
+    }
+
+    private fun pickForDock() {
+        val choices = apps.filter { it.id !in dockIds() }.sortedBy { it.name.lowercase() }
+        AlertDialog.Builder(this)
+            .setTitle("Add to dock")
+            .setItems(choices.map { it.name }.toTypedArray()) { _, i -> addToDock(choices[i].id) }
+            .show()
     }
 
     @Deprecated("Home screen ignores Back")
@@ -473,26 +525,42 @@ class MainActivity : Activity() {
         grid.removeAllViews()
         dockRow.removeAllViews()
         tiles.clear()
-        val available = resources.displayMetrics.widthPixels - dp(156)
+        val available = resources.displayMetrics.widthPixels - dp(108)
         val width = available / columns - dp(16)
         val height = width * 9 / 16
         fun cell(w: Int, h: Int) = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) }
-        apps.take(columns).forEach { app ->
+        // Narrower dock tiles leave room for the + button on the same row.
+        val dockWidth = (available - dp(52)) / columns - dp(16)
+        val byId = apps.associateBy { it.id }
+        dockIds().mapNotNull { byId[it] }.forEach { app ->
             val tile = tile(app, dockStyle = true)
             tiles.add(tile)
-            dockRow.addView(tile, cell(width, height))
+            dockRow.addView(tile, cell(dockWidth, dockWidth * 9 / 16))
         }
+        addButton = text(24f, "+").apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Add app to dock"
+            isFocusable = true
+            background = rounded(0x33FFFFFF)
+            setOnClickListener { pickForDock() }
+            setOnFocusChangeListener { _, on ->
+                background = rounded(if (on) Color.WHITE else 0x33FFFFFF)
+                setTextColor(if (on) Color.BLACK else Color.WHITE)
+                if (on) title.text = "Add to dock"
+            }
+        }
+        dockRow.addView(addButton, cell(dp(36), dockWidth * 9 / 16))
         dockRow.background = dockBackground()
         apps.chunked(if (listView) 1 else columns).forEach { chunk ->
             val row = LinearLayout(this).apply { clipChildren = false }
             chunk.forEach { app ->
                 val tile = tile(app, dockStyle = false)
                 tiles.add(tile)
-                row.addView(tile, if (listView) cell(-1, dp(56)) else cell(width, height + dp(12)))
+                row.addView(tile, if (listView) cell(-1, dp(56)) else cell(width, height))
             }
             grid.addView(row)
         }
-        appsTitle.text = "Apps"
+        appsTitle.text = "All apps"
         showPage(wantedPage)
         focused = wanted
         focusContent()
@@ -510,7 +578,9 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         gravity = Gravity.CENTER
-        if (dockStyle) {
+        val banner = dockStyle || (!listView && app.wide)
+        if (banner) {
+            if (!dockStyle) image.setImageDrawable(app.art.constantState?.newDrawable() ?: app.art)
             image.scaleType = if (app.wide) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             if (!app.wide) image.setPadding(dp(16), dp(16), dp(16), dp(16))
             addView(image, -1, -1)
@@ -535,8 +605,11 @@ class MainActivity : Activity() {
         setOnLongClickListener {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle(app.name)
-                .setItems(arrayOf("Move", "App Info", "Hide")) { _, item ->
-                    if (item == 0) {
+                .setItems(arrayOf("Move", "App Info", "Hide",
+                    if (app.id in dockIds()) "Remove from dock" else "Add to dock")) { _, item ->
+                    if (item == 3) {
+                        if (app.id in dockIds()) removeFromDock(app.id) else addToDock(app.id)
+                    } else if (item == 0) {
                         moving = app.id
                         focused = app.id
                         showApps()
@@ -561,7 +634,7 @@ class MainActivity : Activity() {
                 focused = app.id
                 val label = if (moving == app.id) "Move: ${app.name}" else app.name
                 if (dockStyle) title.text = label
-                else appsTitle.text = if (moving == app.id) label else "Apps"
+                else appsTitle.text = if (moving == app.id) label else "All apps"
                 // Bring the "Apps" page back to the very top on its first row.
                 if (!dockStyle && grid.indexOfChild(v.parent as View) == 0) scroller.post { scroller.smoothScrollTo(0, 0) }
             }
@@ -589,14 +662,17 @@ class MainActivity : Activity() {
                 setPadding(dp(14), 0, 0, dp(4))
             })
             fun section(name: String) = list.addView(text(11f, name.uppercase()).apply {
-                alpha = 0.5f
+                alpha = 0.7f
+                fontVariationSettings = "'wght' 500"
                 letterSpacing = 0.12f
                 setPadding(dp(14), dp(18), 0, dp(6))
             })
             fun item(label: String, value: String, step: ((Int) -> Unit)? = null, click: () -> Unit = {}) {
                 val index = rows.size
-                val name = text(15f, label)
-                val state = text(14f, if (step != null) "‹  $value  ›" else value)
+                val name = text(15f, label).apply { fontVariationSettings = "'wght' 400" }
+                val state = text(14f, if (step != null) "‹  $value  ›" else value).apply {
+                    fontVariationSettings = "'wght' 400"
+                }
                 val row = LinearLayout(this).apply {
                     setPadding(dp(14), dp(11), dp(14), dp(11))
                     gravity = Gravity.CENTER_VERTICAL
