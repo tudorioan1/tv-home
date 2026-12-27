@@ -160,7 +160,6 @@ class MainActivity : Activity() {
             addView(grid)
         }
         root.addView(scroller, LinearLayout.LayoutParams(-1, -2))
-        root.clipChildren = false
         val photo = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -511,30 +510,41 @@ class MainActivity : Activity() {
                 rows.add(row)
                 list.addView(row, LinearLayout.LayoutParams(-1, -2))
             }
-            fun onOff(value: Boolean) = if (value) "On" else "Off"
+            /** Shows the current option; OK opens a list of all of them. */
+            fun choice(label: String, options: List<String>, current: Int, set: (Int) -> Unit) =
+                item(label, options[current]) {
+                    AlertDialog.Builder(this)
+                        .setTitle(label)
+                        .setSingleChoiceItems(options.toTypedArray(), current) { dialog, i ->
+                            set(i)
+                            dialog.dismiss()
+                            build()
+                        }
+                        .show()
+                }
+            val offOn = listOf("Off", "On")
 
             section("Layout")
-            item("Apps per row", "$columns") {
-                columns = if (columns >= 7) 3 else columns + 1
+            val perRow = (3..7).toList()
+            choice("Apps per row", perRow.map { "$it" }, perRow.indexOf(columns)) {
+                columns = perRow[it]
                 showApps()
             }
-            item("Rows under the dock", "$rowsBelow") { rowsBelow = rowsBelow % 3 + 1 }
-            item("Top buttons", if (iconsOnly) "Icons" else "Icons and text") {
-                iconsOnly = !iconsOnly
+            choice("Rows under the dock", listOf("1", "2", "3"), rowsBelow - 1) { rowsBelow = it + 1 }
+            choice("Top buttons", listOf("Icons and text", "Icons"), if (iconsOnly) 1 else 0) {
+                iconsOnly = it == 1
                 styleTopButtons()
             }
             section("Appearance")
-            item("Animations", onOff(animations)) { animations = !animations }
+            choice("Animations", offOn, if (animations) 1 else 0) { animations = it == 1 }
             item("Dock opacity", "${dockOpacity * 10}%", { d ->
                 dockOpacity = (dockOpacity + d).coerceIn(0, 10)
                 grid.getChildAt(0)?.background = dockBackground()
             })
             section("Wallpaper")
-            item("Background", if (wallpaper.shuffle) "Shuffle" else "Black") { wallpaper.shuffle = !wallpaper.shuffle }
+            choice("Background", listOf("Black", "Shuffle"), if (wallpaper.shuffle) 1 else 0) { wallpaper.shuffle = it == 1 }
             if (wallpaper.shuffle) {
-                item("Change", Wallpapers.INTERVALS[wallpaper.interval]) {
-                    wallpaper.interval = (wallpaper.interval + 1) % Wallpapers.INTERVALS.size
-                }
+                choice("Change", Wallpapers.INTERVALS, wallpaper.interval) { wallpaper.interval = it }
                 item("Blur", "${wallpaper.blur}", { d -> wallpaper.blur = (wallpaper.blur + d).coerceIn(0, 10) })
                 item("Opacity", "${wallpaper.opacity * 10}%", { d ->
                     wallpaper.opacity = (wallpaper.opacity + d).coerceIn(0, 10)
