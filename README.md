@@ -53,7 +53,7 @@ The APK is written to `TVHome.apk`. If your default Java is not 17:
 
     env JAVA_HOME=/path/to/jdk-17 ./build.sh
 
-On Fedora, JDK 17 is `temurin-17-jdk` from the Adoptium repository.
+On Fedora, JDK 17 is `temurin-17-jdk` from the Adoptium repository. (For me, it is `env JAVA_HOME=/usr/lib/jvm/temurin-17-jdk ./build.sh`.)
 
 ## Install
 
@@ -94,3 +94,12 @@ Replace the pictures in `app/src/main/assets/wallpapers/` with your own (JPG or 
 ## Dock
 
 Press **+** at the end of the dock to add an app, or hold OK on any app and choose Add to dock / Remove from dock. The Home and Apps buttons are at the top; press OK to switch pages.
+
+## Notifications
+
+A bell appears when there are notifications; it keeps the last four, stored only on the TV. Grant access in Settings > Notification access, or with ADB:
+
+    adb shell cmd notification allow_listener com.tudorioan1.tvhome/com.tudorioan1.tvhome.Notifications
+
+Some TVs do not support notification listeners.
+
