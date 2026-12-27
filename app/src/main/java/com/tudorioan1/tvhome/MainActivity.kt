@@ -250,13 +250,6 @@ class MainActivity : Activity() {
     private val perRow get() = if (page == 1 && listView) 1 else columns
 
     private fun focusContent() {
-        if (current == addButton) {
-            if (down) when (code) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> pageTiles().lastOrNull()?.requestFocus()
-                KeyEvent.KEYCODE_DPAD_UP -> nav[0].requestFocus()
-            }
-            return code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
-        }
         val list = pageTiles()
         val target = list.firstOrNull { it.tag == focused } ?: list.firstOrNull()
         (target ?: if (page == 0) addButton else nav[1]).requestFocus()
@@ -359,6 +352,13 @@ class MainActivity : Activity() {
             if (code != KeyEvent.KEYCODE_DPAD_DOWN) return false
             if (down) focusContent()
             return true
+        }
+        if (current == addButton) {
+            if (down) when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> pageTiles().lastOrNull()?.requestFocus()
+                KeyEvent.KEYCODE_DPAD_UP -> nav[0].requestFocus()
+            }
+            return code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
         }
         val list = pageTiles()
         val index = list.indexOf(current)
