@@ -9,7 +9,7 @@ A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
 ## Features
 
 - clock, date and greeting
-- A dock with the focused app's name above it; scroll down for all other apps
+- Two pages: Home (clock, weather, dock) and Apps (all apps, as tiles or a list)
 - 3 to 7 apps per row
 - Reorder, hide and inspect apps
 - HDMI input switcher, network indicator, shortcut to TV settings
@@ -28,12 +28,12 @@ The font is Outfit (SIL Open Font License, see `third_party/`). Pictures in `app
 | --- | --- |
 | Press OK on an app | Open it |
 | Hold OK on an app | Move, App Info, Hide |
-| Press Down from the dock | Show all apps |
-| Press Back | Return to the dock |
+| Press Right from the last app | Go to the page buttons (Home / Apps) |
+| Press Back | Return to Home |
 | Press Settings | TV settings |
-| Hold Settings | Launcher settings (apps per row, hidden apps, default launcher, about) |
+| Hold Settings | Launcher settings (apps per row, apps view, hidden apps, default launcher, about) |
 
-The first row is the dock. To move an app, choose Move, use the D-pad, then press OK.
+The first apps in your order form the dock. To move an app, choose Move, use the D-pad, then press OK.
 
 ## Requirements
 
@@ -86,3 +86,7 @@ Some TVs still force the stock launcher.
 
 Optional and off by default. Turn it on in Settings and search for your city. [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0); the free API is for non-commercial use and needs no key. The city you type and its coordinates are sent to Open-Meteo.
 
+
+## Your own wallpapers
+
+Replace the pictures in `app/src/main/assets/wallpapers/` with your own (JPG or PNG, ideally 1920x1080), then rebuild the APK and choose Wallpaper > Shuffle. Only publish pictures you have the right to share.
