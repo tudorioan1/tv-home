@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.content.pm.ApplicationInfo
@@ -66,6 +67,9 @@ class MainActivity : Activity() {
     private val tiles = mutableListOf<View>()
     private var page = 0
     private lateinit var addButton: TextView
+    private lateinit var bell: ImageView
+    // Kept in a field: SharedPreferences only holds listeners weakly.
+    private val notesChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> updateBell() }
     private var savedDock: List<String>?
         get() = prefs.getString("dock", null)?.split(",")?.filter { it.isNotEmpty() }
         set(value) = prefs.edit().putString("dock", value?.joinToString(",")).apply()
@@ -157,6 +161,20 @@ class MainActivity : Activity() {
             setPadding(0, 0, dp(12), 0)
         }
         header.addView(weatherView)
+        bell = ImageView(this).apply {
+            setImageResource(R.drawable.ic_bell)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = "Notifications"
+            background = rounded(0x33FFFFFF)
+            isFocusable = true
+            visibility = View.GONE
+            setOnClickListener { showNotifications() }
+            setOnFocusChangeListener { _, on ->
+                background = rounded(if (on) Color.WHITE else 0x33FFFFFF)
+                imageTintList = ColorStateList.valueOf(if (on) Color.BLACK else Color.WHITE)
+            }
+        }
+        header.addView(bell, LinearLayout.LayoutParams(dp(44), dp(44)))
         header.addView(pill("Inputs", R.drawable.ic_input) { showInputs() })
         network = pill("Network", R.drawable.ic_wifi) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
         header.addView(network)
@@ -261,6 +279,8 @@ class MainActivity : Activity() {
         registerReceiver(timeTick, IntentFilter(Intent.ACTION_TIME_TICK))
         wallpaper.update()
         updateWeather()
+        Notifications.store(this).registerOnSharedPreferenceChangeListener(notesChanged)
+        updateBell()
         val cm = getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         val (label, icon) = when {
@@ -288,6 +308,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         unregisterReceiver(timeTick)
+        Notifications.store(this).unregisterOnSharedPreferenceChangeListener(notesChanged)
         moving = null
     }
 
@@ -335,6 +356,53 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun updateBell() {
+        bell.visibility = if (Notifications.read(this).isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun showNotifications() {
+        val notes = Notifications.read(this)
+        val lines = notes.map { note ->
+            val name = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(note.app, 0)).toString()
+            }.getOrDefault(note.app)
+            listOf("$name: ${note.title}", note.text).filter { it.isNotEmpty() }.joinToString("\n")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Notifications")
+            .setItems(lines.toTypedArray()) { _, i ->
+                val note = notes[i]
+                val sent = runCatching { Notifications.intents[note.key]?.send() }
+                if (sent.isFailure || Notifications.intents[note.key] == null) {
+                    val launch = packageManager.getLeanbackLaunchIntentForPackage(note.app)
+                        ?: packageManager.getLaunchIntentForPackage(note.app)
+                    if (launch != null) open(launch)
+                }
+            }
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Clear all") { _, _ ->
+                Notifications.write(this, emptyList())
+                updateBell()
+                focusContent()
+            }
+            .show()
+    }
+
+    private fun hasNotificationAccess() =
+        Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            ?.contains("$packageName/") == true
+
+    /** Many TVs have no screen for this permission, so show the ADB command instead. */
+    private fun openNotificationAccess() {
+        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
+            AlertDialog.Builder(this)
+                .setTitle("Allow with ADB")
+                .setMessage("adb shell cmd notification allow_listener $packageName/$packageName.Notifications")
+                .setPositiveButton("OK", null)
+                .show()
+        }
+    }
+
     private fun updateGreeting() {
         greeting.text = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "GOOD MORNING"
@@ -348,7 +416,7 @@ class MainActivity : Activity() {
         val current = currentFocus ?: return false
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
-        if (current in nav || pills.any { it.first == current }) {
+        if (current == bell || current in nav || pills.any { it.first == current }) {
             if (code != KeyEvent.KEYCODE_DPAD_DOWN) return false
             if (down) focusContent()
             return true
@@ -761,6 +829,9 @@ class MainActivity : Activity() {
                 }
             }
             section("System")
+            item("Notification access", if (hasNotificationAccess()) "Allowed" else "Allow") {
+                openNotificationAccess()
+            }
             item("Show hidden apps", "${hidden.size}") {
                 hidden = emptySet()
                 apps = loadApps()
