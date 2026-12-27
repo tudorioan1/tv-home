@@ -1,6 +1,6 @@
 # TV Home
 Make your Android TV launcher fast, clean, and ad-free again.
-A minimal home screen for Android TV, with a Kotlin UI and a Rust core.
+A minimal, decluttered home screen for Android TV, with a Kotlin UI and a Rust core.
 <img width="1120" height="644" alt="image" src="https://github.com/user-attachments/assets/e1dc0817-5407-40aa-a87e-9b4e44933246" />
 
 ## Features
