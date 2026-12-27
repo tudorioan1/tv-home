@@ -1,10 +1,12 @@
 package com.tudorioan1.tvhome
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -23,7 +25,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.text.TextUtils
+import android.text.format.Formatter
 import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
@@ -60,6 +65,7 @@ class MainActivity : Activity() {
             updateGreeting()
             wallpaper.update()
             updateWeather()
+            updateStats()
         }
     }
     private var focused: String? = null
@@ -68,6 +74,18 @@ class MainActivity : Activity() {
     private var page = 0
     private lateinit var addButton: TextView
     private lateinit var bell: ImageView
+    private lateinit var topBar: LinearLayout
+    private lateinit var stats: TextView
+    private val clocks = mutableListOf<TextClock>()
+    private var topShade: Int
+        get() = prefs.getInt("topShade", 0)
+        set(value) = prefs.edit().putInt("topShade", value).apply()
+    private var showSeconds: Boolean
+        get() = prefs.getBoolean("seconds", false)
+        set(value) = prefs.edit().putBoolean("seconds", value).apply()
+    private var showStats: Boolean
+        get() = prefs.getBoolean("stats", false)
+        set(value) = prefs.edit().putBoolean("stats", value).apply()
     // Kept in a field: SharedPreferences only holds listeners weakly.
     private val notesChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> updateBell() }
     private var savedDock: List<String>?
@@ -114,8 +132,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Bottom padding lifts the dock off the screen edge; the right side is for the page buttons.
-            setPadding(dp(40), dp(24), dp(40), 0)
-        }
+            }
         // Bottom padding lifts the dock off the screen edge.
         homePage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -129,8 +146,7 @@ class MainActivity : Activity() {
         }
         clock.addView(greeting)
         clock.addView(TextClock(this).apply {
-            format12Hour = "h:mm a"
-            format24Hour = "HH:mm"
+            clocks.add(this)
             typeface = font
             textSize = 36f
             fontVariationSettings = "'wght' 500"
@@ -181,10 +197,22 @@ class MainActivity : Activity() {
         header.addView(pill("Settings", R.drawable.ic_settings, { showLauncherSettings() }) {
             open(Intent(Settings.ACTION_SETTINGS))
         })
-        root.addView(header)
+        stats = text(12f).apply {
+            alpha = 0.7f
+            gravity = Gravity.END
+            fontVariationSettings = "'wght' 400"
+        }
+        topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(40), dp(20), dp(40), dp(8))
+            addView(header)
+            addView(stats, LinearLayout.LayoutParams(-1, -2))
+        }
+        root.addView(topBar)
 
         val pages = FrameLayout(this)
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        pages.setPadding(dp(40), 0, dp(40), 0)
         pages.addView(homePage, -1, -1)
         homePage.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
         title = text(34f).apply {
@@ -203,7 +231,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, 0)
             visibility = View.GONE
         }
-        appsTitle = text(14f).apply {
+        appsTitle = text(17f).apply {
             alpha = 0.7f
             setPadding(dp(16), 0, 0, 0)
         }
@@ -227,7 +255,30 @@ class MainActivity : Activity() {
             addView(root, -1, -1)
         })
         wallpaper = Wallpapers(this, photo, prefs)
+        applyTopBar()
         showPage(0)
+    }
+
+    /** Clock format, top bar shade and the memory and storage line. */
+    private fun applyTopBar() {
+        val seconds = if (showSeconds) ":ss" else ""
+        clocks.forEach {
+            it.format12Hour = "h:mm$seconds a"
+            it.format24Hour = "HH:mm$seconds"
+        }
+        topBar.setBackgroundColor(Color.argb(topShade * 255 / 10, 30, 30, 36))
+        updateStats()
+    }
+
+    private fun updateStats() {
+        stats.visibility = if (showStats) View.VISIBLE else View.GONE
+        if (!showStats) return
+        val memory = ActivityManager.MemoryInfo()
+        getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        val disk = StatFs(Environment.getDataDirectory().path)
+        fun size(bytes: Long) = Formatter.formatShortFileSize(this, bytes)
+        stats.text = "RAM ${size(memory.totalMem - memory.availMem)} / ${size(memory.totalMem)}    " +
+            "Storage ${size(disk.totalBytes - disk.availableBytes)} / ${size(disk.totalBytes)}"
     }
 
     private fun navButton(index: Int, label: String, icon: Int) = ImageView(this).apply {
@@ -281,6 +332,7 @@ class MainActivity : Activity() {
         updateWeather()
         Notifications.store(this).registerOnSharedPreferenceChangeListener(notesChanged)
         updateBell()
+        updateStats()
         val cm = getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         val (label, icon) = when {
@@ -294,6 +346,7 @@ class MainActivity : Activity() {
         apps = loadApps()
         showApps()
         promptForDefault()
+        if (!promptOpen) promptForNotifications()
     }
 
     /** Home pressed (or the launcher reopened): start again from the first dock app. */
@@ -388,12 +441,35 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /** Android has no permission pop-up for this, so ask here and open the closest system screen. */
+    private fun promptForNotifications() {
+        if (promptOpen || isFinishing || hasNotificationAccess() || prefs.getBoolean("noNotePrompt", false)) return
+        if (System.currentTimeMillis() < prefs.getLong("noteAskAfter", 0)) return
+        promptOpen = true
+        // Asked at most once a day, also when the system screen is left without allowing.
+        prefs.edit().putLong("noteAskAfter", System.currentTimeMillis() + 24 * 60 * 60 * 1000L).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Allow TV Home to access notifications?")
+            .setPositiveButton("Allow") { _, _ -> openNotificationAccess() }
+            .setNegativeButton("Not now", null)
+            .setNeutralButton("Don't ask again") { _, _ -> prefs.edit().putBoolean("noNotePrompt", true).apply() }
+            .setOnDismissListener { promptOpen = false }
+            .show()
+    }
+
     private fun hasNotificationAccess() =
         Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains("$packageName/") == true
 
     /** Many TVs have no screen for this permission, so show the ADB command instead. */
     private fun openNotificationAccess() {
+        // Android 11+ can open the switch for this app directly.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val component = ComponentName(this, Notifications::class.java).flattenToString()
+            val direct = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component)
+            if (runCatching { startActivity(direct) }.isSuccess) return
+        }
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }.onFailure {
             AlertDialog.Builder(this)
                 .setTitle("Allow with ADB")
@@ -418,7 +494,14 @@ class MainActivity : Activity() {
         val down = event.action == KeyEvent.ACTION_DOWN
         if (current == bell || current in nav || pills.any { it.first == current }) {
             if (code != KeyEvent.KEYCODE_DPAD_DOWN) return false
-            if (down) focusContent()
+            if (down) {
+                if (page == 1) {
+                    scroller.scrollTo(0, 0)
+                    pageTiles().firstOrNull()?.requestFocus()
+                } else {
+                    focusContent()
+                }
+            }
             return true
         }
         if (current == addButton) {
@@ -435,7 +518,7 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (index % perRow > 0) list[index - 1] else current
             KeyEvent.KEYCODE_DPAD_RIGHT ->
                 when {
-                    page == 0 && index == list.lastIndex -> addButton
+                    page == 0 && index == list.lastIndex && addButton.visibility == View.VISIBLE -> addButton
                     index % perRow < perRow - 1 && index < list.lastIndex -> list[index + 1]
                     else -> current
                 }
@@ -597,7 +680,9 @@ class MainActivity : Activity() {
         val height = width * 9 / 16
         fun cell(w: Int, h: Int) = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) }
         // Narrower dock tiles leave room for the + button on the same row.
-        val dockWidth = (available - dp(52)) / columns - dp(16)
+        // The + button only takes room while the dock has a free place.
+        val full = dockIds().size >= columns
+        val dockWidth = if (full) width else (available - dp(52)) / columns - dp(16)
         val byId = apps.associateBy { it.id }
         dockIds().mapNotNull { byId[it] }.forEach { app ->
             val tile = tile(app, dockStyle = true)
@@ -616,6 +701,7 @@ class MainActivity : Activity() {
                 if (on) title.text = "Add to dock"
             }
         }
+        addButton.visibility = if (full) View.GONE else View.VISIBLE
         dockRow.addView(addButton, cell(dp(36), dockWidth * 9 / 16))
         dockRow.background = dockBackground()
         apps.chunked(if (listView) 1 else columns).forEach { chunk ->
@@ -801,6 +887,18 @@ class MainActivity : Activity() {
                 styleTopButtons()
             }
             section("Appearance")
+            item("Top bar opacity", "${topShade * 10}%", { d ->
+                topShade = (topShade + d).coerceIn(0, 10)
+                applyTopBar()
+            })
+            choice("Clock seconds", offOn, if (showSeconds) 1 else 0) {
+                showSeconds = it == 1
+                applyTopBar()
+            }
+            choice("RAM and storage", offOn, if (showStats) 1 else 0) {
+                showStats = it == 1
+                applyTopBar()
+            }
             choice("Animations", offOn, if (animations) 1 else 0) { animations = it == 1 }
             item("Dock opacity", "${dockOpacity * 10}%", { d ->
                 dockOpacity = (dockOpacity + d).coerceIn(0, 10)
@@ -843,13 +941,14 @@ class MainActivity : Activity() {
                     requestDefault()
                 }
             }
+            item("Restart launcher", "") { restartLauncher() }
             item("About", "") { showAbout() }
             rows[selected.coerceAtMost(rows.lastIndex)].requestFocus()
         }
         panel.requestWindowFeature(Window.FEATURE_NO_TITLE)
         panel.setContentView(ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            background = rounded(0xF2161619.toInt())
+            setBackgroundColor(0xF2161619.toInt())
             addView(list)
         })
         build()
@@ -860,6 +959,11 @@ class MainActivity : Activity() {
             setGravity(Gravity.END)
             setLayout(dp(360), -1)
         }
+    }
+
+    private fun restartLauncher() {
+        startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
+        Runtime.getRuntime().exit(0)
     }
 
     private fun isDefault(): Boolean {
@@ -888,7 +992,10 @@ class MainActivity : Activity() {
                 }
             }
             .setOnCancelListener { askAgain(System.currentTimeMillis() + day) }
-            .setOnDismissListener { promptOpen = false }
+            .setOnDismissListener {
+                promptOpen = false
+                promptForNotifications()
+            }
             .show()
     }
 

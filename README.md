@@ -103,3 +103,7 @@ A bell appears when there are notifications; it keeps the last four, stored only
 
 Some TVs do not support notification listeners.
 
+
+## More options
+
+Launcher settings also offer top bar opacity, clock seconds, a RAM and storage line, and Restart launcher. The + button appears in the dock only while it has a free place.
