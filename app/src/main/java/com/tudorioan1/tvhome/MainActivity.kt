@@ -208,7 +208,6 @@ class MainActivity : Activity() {
             addView(photo, -1, -1)
             addView(root, -1, -1)
         })
-        })
         wallpaper = Wallpapers(this, photo, prefs)
         showPage(0)
     }
