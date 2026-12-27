@@ -103,12 +103,14 @@ class MainActivity : Activity() {
             format24Hour = "HH:mm"
             typeface = font
             textSize = 36f
+            fontVariationSettings = "'wght' 500"
             setTextColor(Color.WHITE)
         })
         clock.addView(TextClock(this).apply {
             format12Hour = "EEEE, d MMMM"
             format24Hour = "EEEE, d MMMM"
             textLocale = java.util.Locale.ENGLISH
+            fontVariationSettings = "'wght' 500"
             typeface = font
             setTextColor(Color.LTGRAY)
         })
@@ -123,7 +125,10 @@ class MainActivity : Activity() {
 
         spacer = View(this)
         root.addView(spacer, LinearLayout.LayoutParams(-1, 0, 1f))
-        title = text(34f).apply { setPadding(dp(16), dp(8), 0, dp(4)) }
+        title = text(34f).apply {
+            setPadding(dp(16), dp(8), 0, dp(4))
+            fontVariationSettings = "'wght' 500"
+        }
         root.addView(title)
         grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -315,13 +320,16 @@ class MainActivity : Activity() {
     private fun showApps() {
         grid.removeAllViews()
         tiles.clear()
-        val width = (resources.displayMetrics.widthPixels - dp(96)) / columns
-        dockHeight = (width - dp(16)) * 9 / 16 + dp(32)
+        val width = (resources.displayMetrics.widthPixels - dp(108)) / columns
+        dockHeight = (width - dp(16)) * 9 / 16 + dp(44)
         allHeader = null
         var target: View? = null
         apps.chunked(columns).forEachIndexed { index, chunk ->
             val row = LinearLayout(this).apply {
                 clipChildren = false
+                // Same side padding on every row keeps the columns aligned with the dock.
+                val vertical = if (index == 0) dp(6) else 0
+                setPadding(dp(6), vertical, dp(6), vertical)
                 // The first row is the dock.
                 if (index == 0) background = rounded(0xD91C1C20.toInt()).apply { setStroke(dp(1), 0x40FFFFFF) }
             }
