@@ -13,7 +13,7 @@ A minimal, decluttered home screen for Android TV, with a Kotlin UI and a Rust c
 
 ## Appearance
 
-- Wallpaper: black, or shuffle (every 10 minutes, 30 minutes or daily) with blur and opacity sliders
+- Wallpaper: black, or shuffle (every 10 minutes, 30 minutes or daily) with blur and opacity settings
 - Top buttons as icons only, or icons and text
 - Animations can be turned off
 
@@ -30,7 +30,7 @@ The font is Outfit (SIL Open Font License, see `third_party/`). Pictures in `app
 | Press Settings | TV settings |
 | Hold Settings | Launcher settings (apps per row, apps view, hidden apps, default launcher, about) |
 
-The first apps in your order form the dock. To move an app, choose Move, use the D-pad, then press OK.
+Initially, the first apps in your order form the dock. To move an app, choose Move, use the D-pad, then press OK. 
 
 ## Requirements
 
@@ -103,4 +103,4 @@ Some TVs do not support notification listeners.
 
 ## More options
 
-Launcher settings also offer top bar opacity, clock seconds, a RAM and storage line, and Restart launcher. The + button appears in the dock only while it has a free place.
+The settings menu also offers top bar opacity, clock seconds, a RAM and storage line, and many other settings. The "+" button appears in the dock only while it has a free place.
