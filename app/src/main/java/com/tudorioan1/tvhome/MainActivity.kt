@@ -45,6 +45,9 @@ class MainActivity : Activity() {
     private var iconsOnly: Boolean
         get() = prefs.getBoolean("iconsOnly", false)
         set(value) = prefs.edit().putBoolean("iconsOnly", value).apply()
+    private var dockOpacity: Int
+        get() = prefs.getInt("dockOpacity", 6)
+        set(value) = prefs.edit().putInt("dockOpacity", value).apply()
     private var animations: Boolean
         get() = prefs.getBoolean("animations", true)
         set(value) = prefs.edit().putBoolean("animations", value).apply()
@@ -96,7 +99,10 @@ class MainActivity : Activity() {
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val clock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        greeting = text(12f).apply { alpha = 0.6f }
+        greeting = text(12f).apply {
+            alpha = 0.6f
+            fontVariationSettings = "'wght' 400"
+        }
         clock.addView(greeting)
         clock.addView(TextClock(this).apply {
             format12Hour = "h:mm a"
@@ -110,8 +116,8 @@ class MainActivity : Activity() {
             format12Hour = "EEEE, d MMMM"
             format24Hour = "EEEE, d MMMM"
             textLocale = java.util.Locale.ENGLISH
-            fontVariationSettings = "'wght' 500"
             typeface = font
+            fontVariationSettings = "'wght' 400"
             setTextColor(Color.LTGRAY)
         })
         header.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
@@ -262,6 +268,7 @@ class MainActivity : Activity() {
 
     private fun pill(label: String, icon: Int, longAction: (() -> Unit)? = null, action: () -> Unit) =
         text(14f, label).apply {
+            fontVariationSettings = "'wght' 400"
             setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
             gravity = Gravity.CENTER_VERTICAL
             contentDescription = label
@@ -331,7 +338,7 @@ class MainActivity : Activity() {
                 val vertical = if (index == 0) dp(6) else 0
                 setPadding(dp(6), vertical, dp(6), vertical)
                 // The first row is the dock.
-                if (index == 0) background = rounded(0xD91C1C20.toInt()).apply { setStroke(dp(1), 0x40FFFFFF) }
+                if (index == 0) background = dockBackground()
             }
             chunk.forEach { app ->
                 val tile = tile(app)
@@ -359,6 +366,10 @@ class MainActivity : Activity() {
             it.requestFocus()
             showRow(tiles.indexOf(it) / columns)
         }
+    }
+
+    private fun dockBackground() = rounded(Color.argb(dockOpacity * 255 / 10, 46, 46, 52)).apply {
+        setStroke(dp(1), 0x40FFFFFF)
     }
 
     private fun tile(app: App) = ImageView(this).apply {
@@ -434,6 +445,12 @@ class MainActivity : Activity() {
                 slider("Opacity", wallpaper.opacity, 10) { wallpaper.opacity = it }
             })
         }
+        items.add("Dock opacity: ${dockOpacity * 10}%" to {
+            slider("Dock opacity", dockOpacity, 10) {
+                dockOpacity = it
+                grid.getChildAt(0)?.background = dockBackground()
+            }
+        })
         items.add("Show hidden apps" to {
             hidden = emptySet()
             apps = loadApps()
