@@ -3,7 +3,12 @@ package com.tudorioan1.tvhome
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -20,6 +25,8 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.widget.*
 
 private class App(val id: String, val name: String, val art: Drawable, val wide: Boolean, val intent: Intent)
@@ -31,6 +38,23 @@ class MainActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var greeting: TextView
     private lateinit var network: TextView
+    private val pills = mutableListOf<Pair<TextView, String>>()
+    private lateinit var wallpaper: Wallpapers
+    private var allHeader: View? = null
+    private var browsingRow = 0
+    private var iconsOnly: Boolean
+        get() = prefs.getBoolean("iconsOnly", false)
+        set(value) = prefs.edit().putBoolean("iconsOnly", value).apply()
+    private var animations: Boolean
+        get() = prefs.getBoolean("animations", true)
+        set(value) = prefs.edit().putBoolean("animations", value).apply()
+    private val font by lazy { resources.getFont(R.font.outfit) }
+    private val timeTick = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            updateGreeting()
+            wallpaper.update()
+        }
+    }
     private var focused: String? = null
     private val prefs by lazy { getSharedPreferences("home", MODE_PRIVATE) }
     private lateinit var spacer: View
@@ -56,6 +80,7 @@ class MainActivity : Activity() {
         textSize = size
         setTextColor(Color.WHITE)
         text = value
+        typeface = font
     }
 
     private fun rounded(color: Int) = GradientDrawable().apply {
@@ -68,7 +93,6 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(40), dp(24), dp(40), 0)
-            setBackgroundColor(Color.BLACK)
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val clock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -77,6 +101,7 @@ class MainActivity : Activity() {
         clock.addView(TextClock(this).apply {
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"
+            typeface = font
             textSize = 36f
             setTextColor(Color.WHITE)
         })
@@ -84,13 +109,16 @@ class MainActivity : Activity() {
             format12Hour = "EEEE, d MMMM"
             format24Hour = "EEEE, d MMMM"
             textLocale = java.util.Locale.ENGLISH
+            typeface = font
             setTextColor(Color.LTGRAY)
         })
         header.addView(clock, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(pill("Inputs") { showInputs() })
-        network = pill("Network") { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        header.addView(pill("Inputs", R.drawable.ic_input) { showInputs() })
+        network = pill("Network", R.drawable.ic_wifi) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
         header.addView(network)
-        header.addView(pill("Settings", { showLauncherSettings() }) { open(Intent(Settings.ACTION_SETTINGS)) })
+        header.addView(pill("Settings", R.drawable.ic_settings, { showLauncherSettings() }) {
+            open(Intent(Settings.ACTION_SETTINGS))
+        })
         root.addView(header)
 
         spacer = View(this)
@@ -102,32 +130,39 @@ class MainActivity : Activity() {
             clipChildren = false
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-        scroller = ScrollView(this).apply {
+        scroller = object : ScrollView(this) {
+            override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect) = 0
+        }.apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(grid)
         }
         root.addView(scroller, LinearLayout.LayoutParams(-1, -2))
-        root.setPadding(dp(40), dp(24), dp(40), dp(32))
-        setContentView(root)
+        root.clipChildren = false
+        val photo = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(photo, -1, -1)
+            addView(root, -1, -1)
+        })
+        wallpaper = Wallpapers(this, photo, prefs)
     }
 
     override fun onResume() {
         super.onResume()
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        greeting.text = when (hour) {
-            in 5..11 -> "GOOD MORNING"
-            in 12..17 -> "GOOD AFTERNOON"
-            else -> "GOOD EVENING"
-        }
+        updateGreeting()
+        registerReceiver(timeTick, IntentFilter(Intent.ACTION_TIME_TICK))
+        wallpaper.update()
         val cm = getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-        network.text = when {
-            caps == null -> "Offline"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            else -> "Network"
+        val (label, icon) = when {
+            caps == null -> "Offline" to R.drawable.ic_offline
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet" to R.drawable.ic_ethernet
+            else -> "Wi-Fi" to R.drawable.ic_wifi
         }
+        pills[1] = network to label
+        network.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+        styleTopButtons()
         apps = loadApps()
         showApps()
         promptForDefault()
@@ -135,16 +170,43 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        unregisterReceiver(timeTick)
         moving = null
     }
 
-    private fun setBrowsing(browsing: Boolean) {
+    private fun updateGreeting() {
+        greeting.text = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "GOOD MORNING"
+            in 12..17 -> "GOOD AFTERNOON"
+            in 18..20 -> "GOOD EVENING"
+            else -> "GOOD NIGHT"
+        }
+    }
+
+    private fun showRow(row: Int) {
+        browsingRow = row
+        val browsing = row > 0
         spacer.visibility = if (browsing) View.GONE else View.VISIBLE
+        allHeader?.visibility = if (browsing) View.VISIBLE else View.INVISIBLE
         val params = scroller.layoutParams as LinearLayout.LayoutParams
         params.height = if (browsing) 0 else dockHeight
         params.weight = if (browsing) 1f else 0f
         scroller.layoutParams = params
-        if (!browsing) scroller.post { scroller.scrollTo(0, 0) }
+        // Scroll after the new layout is measured, so no gap is left above the dock.
+        scroller.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                scroller.viewTreeObserver.removeOnPreDrawListener(this)
+                // The "All apps" header is child 1, so row n is child n + 1.
+                val y = when (browsingRow) {
+                    0 -> 0
+                    1 -> grid.getChildAt(1)?.top ?: 0
+                    else -> grid.getChildAt(browsingRow + 1)?.top ?: 0
+                }
+                if (animations && browsing) scroller.smoothScrollTo(0, y) else scroller.scrollTo(0, y)
+                return true
+            }
+        })
+        scroller.invalidate()
     }
 
     /** Up and down between rows is handled here, because hidden rows are outside the dock's viewport. */
@@ -193,20 +255,34 @@ class MainActivity : Activity() {
         tiles.firstOrNull()?.requestFocus()
     }
 
-    private fun pill(label: String, longAction: (() -> Unit)? = null, action: () -> Unit) = text(14f, label).apply {
-        setPadding(dp(20), dp(10), dp(20), dp(10))
-        background = rounded(0x33FFFFFF)
-        isFocusable = true
-        setOnClickListener { action() }
-        if (longAction != null) setOnLongClickListener {
-            longAction()
-            true
+    private fun pill(label: String, icon: Int, longAction: (() -> Unit)? = null, action: () -> Unit) =
+        text(14f, label).apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = label
+            background = rounded(0x33FFFFFF)
+            isFocusable = true
+            setOnClickListener { action() }
+            if (longAction != null) setOnLongClickListener {
+                longAction()
+                true
+            }
+            setOnFocusChangeListener { _, on ->
+                background = rounded(if (on) Color.WHITE else 0x33FFFFFF)
+                val colour = if (on) Color.BLACK else Color.WHITE
+                setTextColor(colour)
+                compoundDrawableTintList = ColorStateList.valueOf(colour)
+            }
+            layoutParams = LinearLayout.LayoutParams(-2, dp(44)).apply { marginStart = dp(10) }
+            pills.add(this to label)
         }
-        setOnFocusChangeListener { _, on ->
-            background = rounded(if (on) Color.WHITE else 0x33FFFFFF)
-            setTextColor(if (on) Color.BLACK else Color.WHITE)
-        }
-        layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) }
+
+    private fun styleTopButtons() = pills.forEach { (view, label) ->
+        view.text = if (iconsOnly) "" else label
+        view.contentDescription = label
+        view.compoundDrawablePadding = if (iconsOnly) 0 else dp(8)
+        val side = if (iconsOnly) dp(11) else dp(18)
+        view.setPadding(side, 0, side, 0)
     }
 
     private fun loadApps(): List<App> =
@@ -241,12 +317,13 @@ class MainActivity : Activity() {
         tiles.clear()
         val width = (resources.displayMetrics.widthPixels - dp(96)) / columns
         dockHeight = (width - dp(16)) * 9 / 16 + dp(32)
+        allHeader = null
         var target: View? = null
         apps.chunked(columns).forEachIndexed { index, chunk ->
             val row = LinearLayout(this).apply {
                 clipChildren = false
                 // The first row is the dock.
-                if (index == 0) background = rounded(0xCC141416.toInt())
+                if (index == 0) background = rounded(0xD91C1C20.toInt()).apply { setStroke(dp(1), 0x40FFFFFF) }
             }
             chunk.forEach { app ->
                 val tile = tile(app)
@@ -256,9 +333,24 @@ class MainActivity : Activity() {
                 })
                 if (target == null || app.id == focused) target = tile
             }
-            grid.addView(row)
+            grid.addView(row, LinearLayout.LayoutParams(-1, -2))
+            if (index == 0) {
+                val header = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(24), dp(8), dp(12))
+                    visibility = View.INVISIBLE
+                }
+                header.addView(text(16f, "All apps").apply { alpha = 0.7f })
+                header.addView(View(this).apply { setBackgroundColor(0x40FFFFFF) },
+                    LinearLayout.LayoutParams(0, dp(1), 1f).apply { marginStart = dp(16) })
+                grid.addView(header)
+                allHeader = header
+            }
         }
-        target?.requestFocus()
+        target?.let {
+            it.requestFocus()
+            showRow(tiles.indexOf(it) / columns)
+        }
     }
 
     private fun tile(app: App) = ImageView(this).apply {
@@ -290,12 +382,13 @@ class MainActivity : Activity() {
             true
         }
         setOnFocusChangeListener { v, on ->
-            v.animate().scaleX(if (on) 1.08f else 1f).scaleY(if (on) 1.08f else 1f).setDuration(160).start()
+            v.animate().scaleX(if (on) 1.08f else 1f).scaleY(if (on) 1.08f else 1f)
+                .setDuration(if (animations) 160 else 0).start()
             v.elevation = if (on) dp(12).toFloat() else 0f
             foreground = if (on) rounded(0).apply { setStroke(dp(3), Color.WHITE) } else null
             if (on) {
                 focused = app.id
-                setBrowsing(tiles.indexOf(v) >= columns)
+                showRow(tiles.indexOf(v) / columns)
                 title.text = if (moving == app.id) "Move: ${app.name}" else app.name
             }
         }
@@ -307,23 +400,68 @@ class MainActivity : Activity() {
     }
 
     private fun showLauncherSettings() {
+        val shuffle = wallpaper.shuffle
+        val items = mutableListOf<Pair<String, () -> Unit>>(
+            "Apps per row: $columns" to { pickColumns() },
+            "Top buttons: ${if (iconsOnly) "icons only" else "icons and text"}" to {
+                iconsOnly = !iconsOnly
+                styleTopButtons()
+                showLauncherSettings()
+            },
+            "Animations: ${if (animations) "on" else "off"}" to {
+                animations = !animations
+                showLauncherSettings()
+            },
+            "Wallpaper: ${if (shuffle) "shuffle" else "black"}" to {
+                wallpaper.shuffle = !shuffle
+                showLauncherSettings()
+            })
+        if (shuffle) {
+            items.add("Change wallpaper: ${Wallpapers.INTERVALS[wallpaper.interval]}" to {
+                wallpaper.interval = (wallpaper.interval + 1) % Wallpapers.INTERVALS.size
+                showLauncherSettings()
+            })
+            items.add("Wallpaper blur: ${wallpaper.blur}" to { slider("Blur", wallpaper.blur, 10) { wallpaper.blur = it } })
+            items.add("Wallpaper opacity: ${wallpaper.opacity * 10}%" to {
+                slider("Opacity", wallpaper.opacity, 10) { wallpaper.opacity = it }
+            })
+        }
+        items.add("Show hidden apps" to {
+            hidden = emptySet()
+            apps = loadApps()
+            showApps()
+        })
+        items.add((if (isDefault()) "Default launcher: yes" else "Set as default launcher") to {
+            if (!isDefault()) requestDefault()
+        })
+        items.add("About" to { showAbout() })
         AlertDialog.Builder(this)
             .setTitle("Launcher settings")
-            .setItems(arrayOf(
-                "Apps per row: $columns", "Show hidden apps",
-                if (isDefault()) "Default launcher: yes" else "Set as default launcher", "About")) { _, item ->
-                when (item) {
-                    0 -> pickColumns()
-                    1 -> {
-                        hidden = emptySet()
-                        apps = loadApps()
-                        showApps()
-                    }
-                    2 -> if (!isDefault()) requestDefault()
-                    else -> showAbout()
-                }
-            }
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
             .show()
+    }
+
+    /** Left and right change the value; the screen behind stays undimmed as a live preview. */
+    private fun slider(name: String, value: Int, max: Int, change: (Int) -> Unit) {
+        val bar = SeekBar(this).apply {
+            this.max = max
+            progress = value
+            keyProgressIncrement = 1
+            setPadding(dp(32), dp(16), dp(32), dp(16))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = change(progress)
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) = Unit
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(name)
+            .setView(bar)
+            .setPositiveButton("Done") { _, _ -> showLauncherSettings() }
+            .create()
+        dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        dialog.show()
+        bar.requestFocus()
     }
 
     private fun isDefault(): Boolean {
