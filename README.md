@@ -81,3 +81,8 @@ Some TVs still force the stock launcher.
 
     app/    Kotlin UI
     rust/   app ordering logic, called through JNI
+
+## Weather
+
+Optional and off by default. Turn it on in Settings and search for your city. [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0); the free API is for non-commercial use and needs no key. The city you type and its coordinates are sent to Open-Meteo.
+
