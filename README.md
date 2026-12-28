@@ -59,6 +59,11 @@ Initially, the first apps in your order form the dock. To move an app, choose Mo
 - Android SDK: platform 34, build-tools 34.0.0 and an NDK
 - Rust (rustup) and cargo-ndk
 
+## Download
+
+[![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tudorioan1/tv-home/releases/latest/download/TVHome.apk)
+
+
 ## Build
 
     rustup target add armv7-linux-androideabi aarch64-linux-android
