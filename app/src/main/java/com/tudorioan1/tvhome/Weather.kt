@@ -39,6 +39,25 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
         return if (fahrenheit) "${(celsius * 9 / 5 + 32).roundToInt()}°F" else "${celsius.roundToInt()}°C"
     }
 
+    /** Short description of the WMO weather code; strong wind replaces a dry sky. */
+    fun condition(): String {
+        val code = prefs.getInt("code", 3)
+        if (code <= 3 && prefs.getFloat("wind", 0f) >= 35f) return "Windy"
+        return when (code) {
+            0 -> "Clear"
+            1 -> "Mostly clear"
+            2 -> "Partly cloudy"
+            45, 48 -> "Fog"
+            in 51..57 -> "Drizzle"
+            in 61..67 -> "Rain"
+            in 71..77 -> "Snow"
+            in 80..82 -> "Showers"
+            85, 86 -> "Snow showers"
+            in 95..99 -> "Thunderstorm"
+            else -> "Cloudy"
+        }
+    }
+
     /** Icon for the WMO weather code. */
     fun icon(): Int = when (prefs.getInt("code", 3)) {
         0, 1 -> if (prefs.getInt("isDay", 1) == 1) R.drawable.ic_w_sun else R.drawable.ic_w_moon
@@ -60,10 +79,11 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
         worker.execute {
             runCatching {
                 val current = get("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                    "&current=temperature_2m,weather_code,is_day").getJSONObject("current")
+                    "&current=temperature_2m,weather_code,is_day,wind_speed_10m").getJSONObject("current")
                 prefs.edit()
                     .putFloat("temp", current.getDouble("temperature_2m").toFloat())
                     .putInt("code", current.getInt("weather_code"))
+                    .putFloat("wind", current.getDouble("wind_speed_10m").toFloat())
                     .putInt("isDay", current.getInt("is_day"))
                     .putLong("fetched", System.currentTimeMillis())
                     .apply()

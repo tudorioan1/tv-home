@@ -27,7 +27,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.RelativeSizeSpan
 import android.text.format.Formatter
 import android.provider.Settings
 import android.view.Gravity
@@ -75,6 +78,10 @@ class MainActivity : Activity() {
     private lateinit var addButton: TextView
     private lateinit var bell: ImageView
     private lateinit var topBar: LinearLayout
+    private lateinit var pages: FrameLayout
+    private var appsShade: Int
+        get() = prefs.getInt("appsShade", 4)
+        set(value) = prefs.edit().putInt("appsShade", value).apply()
     private lateinit var stats: TextView
     private val clocks = mutableListOf<TextClock>()
     private var topShade: Int
@@ -210,7 +217,7 @@ class MainActivity : Activity() {
         }
         root.addView(topBar)
 
-        val pages = FrameLayout(this)
+        pages = FrameLayout(this)
         root.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         pages.setPadding(dp(40), 0, dp(40), 0)
         pages.addView(homePage, -1, -1)
@@ -239,9 +246,15 @@ class MainActivity : Activity() {
         pages.addView(appsPage, -1, -1)
         grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(32))
+            setPadding(dp(8), dp(8), dp(8), dp(56))
         }
-        scroller = ScrollView(this).apply {
+        scroller = object : ScrollView(this) {
+            override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect): Int {
+                val room = android.graphics.Rect(rect)
+                room.inset(0, -dp(28))
+                return super.computeScrollDeltaToGetChildRectOnScreen(room)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(grid)
@@ -303,8 +316,12 @@ class MainActivity : Activity() {
         button.imageTintList = ColorStateList.valueOf(if (focusedButton) Color.BLACK else Color.WHITE)
     }
 
+    private fun shadeAppsPage() =
+        pages.setBackgroundColor(if (page == 1) Color.argb(appsShade * 255 / 10, 0, 0, 0) else Color.TRANSPARENT)
+
     private fun showPage(index: Int) {
         page = index
+        shadeAppsPage()
         homePage.visibility = if (index == 0) View.VISIBLE else View.GONE
         appsPage.visibility = if (index == 1) View.VISIBLE else View.GONE
         styleNavigation()
@@ -369,7 +386,12 @@ class MainActivity : Activity() {
         weather.refresh()
         val temperature = if (weather.enabled) weather.temperature() else null
         weatherView.visibility = if (temperature == null) View.GONE else View.VISIBLE
-        weatherView.text = temperature
+        // Temperature on the first line, the conditions smaller under it.
+        weatherView.text = temperature?.let {
+            SpannableString("$it\n${weather.condition()}").apply {
+                setSpan(RelativeSizeSpan(0.65f), it.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         if (temperature != null) weatherView.setCompoundDrawablesRelativeWithIntrinsicBounds(weather.icon(), 0, 0, 0)
     }
 
@@ -758,9 +780,12 @@ class MainActivity : Activity() {
         setOnLongClickListener {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle(app.name)
-                .setItems(arrayOf("Move", "App Info", "Hide",
-                    if (app.id in dockIds()) "Remove from dock" else "Add to dock")) { _, item ->
-                    if (item == 3) {
+                .setItems(listOfNotNull("Move", "App Info", "Hide",
+                    if (app.id in dockIds()) "Remove from dock" else "Add to dock",
+                    if (canUninstall(app.id)) "Uninstall" else null).toTypedArray()) { _, item ->
+                    if (item == 4) {
+                        open(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.id, null)))
+                    } else if (item == 3) {
                         if (app.id in dockIds()) removeFromDock(app.id) else addToDock(app.id)
                     } else if (item == 0) {
                         moving = app.id
@@ -789,7 +814,12 @@ class MainActivity : Activity() {
                 if (dockStyle) title.text = label
                 else appsTitle.text = if (moving == app.id) label else "All apps"
                 // Bring the "Apps" page back to the very top on its first row.
-                if (!dockStyle && grid.indexOfChild(v.parent as View) == 0) scroller.post { scroller.smoothScrollTo(0, 0) }
+                if (!dockStyle) {
+                    val row = grid.indexOfChild(v.parent as View)
+                    // Show the very top or the very bottom on the first and last rows.
+                    if (row == 0) scroller.post { scroller.smoothScrollTo(0, 0) }
+                    else if (row == grid.childCount - 1) scroller.post { scroller.smoothScrollTo(0, grid.height) }
+                }
             }
         }
     }
@@ -887,6 +917,10 @@ class MainActivity : Activity() {
                 styleTopButtons()
             }
             section("Appearance")
+            item("Apps background opacity", "${appsShade * 10}%", { d ->
+                appsShade = (appsShade + d).coerceIn(0, 10)
+                shadeAppsPage()
+            })
             item("Top bar opacity", "${topShade * 10}%", { d ->
                 topShade = (topShade + d).coerceIn(0, 10)
                 applyTopBar()
@@ -965,6 +999,10 @@ class MainActivity : Activity() {
         startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
         Runtime.getRuntime().exit(0)
     }
+
+    private fun canUninstall(id: String) = runCatching {
+        packageManager.getApplicationInfo(id, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
+    }.getOrDefault(false)
 
     private fun isDefault(): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
