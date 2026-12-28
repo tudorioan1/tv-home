@@ -72,13 +72,17 @@ SHA-256 of `TVHome.apk`:
 Check your download with `sha256sum TVHome.apk` and compare.
 
 ## Build
-
+ 
+Needs JDK 17, Android SDK (platform 34, build-tools 34.0.0, NDK) and Rust.
+ 
     rustup target add armv7-linux-androideabi aarch64-linux-android
     cargo install cargo-ndk --version 4.1.2 --locked
     echo "sdk.dir=$HOME/Android/Sdk" > local.properties
     ./build.sh
+ 
+This creates a debug `TVHome.apk`. For a release build, run `./gradlew assembleRelease` and sign the result with your own key using `apksigner`.
 
-The APK is written to `TVHome.apk`. If your default Java is not 17:
+If your default Java is not 17:
 
     env JAVA_HOME=/path/to/jdk-17 ./build.sh
 
@@ -115,6 +119,11 @@ Some TVs still force the stock launcher.
 
 Optional and off by default. Turn it on in Settings and search for your city. [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0); the free API is for non-commercial use and needs no key. The city you type and its coordinates are sent to Open-Meteo.
 
+## Settings backup
+ 
+Use Save settings and Restore settings in Launcher settings. On TVs without a file picker, the backup is kept in the app's folder and **deleted on uninstall**, so copy it first:
+ 
+    adb pull /sdcard/Android/data/com.tudorioan1.tvhome/files/tvhome-settings.json
 
 ## Your own wallpapers
 
