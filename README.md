@@ -155,4 +155,3 @@ Settings > Save settings writes `Download/tvhome-settings.json` on the TV, which
 The file holds your app order, hidden apps and weather location.
 
 
-The file holds your app order, hidden apps and weather location.
