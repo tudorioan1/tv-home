@@ -16,7 +16,7 @@
 
 <p align="center">
   <img
-    src="https://github.com/user-attachments/assets/e1dc0817-5407-40aa-a87e-9b4e44933246"
+    src="https://github.com/user-attachments/assets/5d6e741c-423c-4aaa-8ed2-faa6c40cb5cb"
     width="100%"
     alt="TV Home screenshot"
   >
