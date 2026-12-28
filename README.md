@@ -63,6 +63,13 @@ Initially, the first apps in your order form the dock. To move an app, choose Mo
 
 [![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tudorioan1/tv-home/releases/latest/download/TVHome.apk)
 
+SHA-256 of `TVHome.apk`:
+
+<!-- sha256 -->
+    db6d784d2fd23de53d51fc312ccf65cc18a7d6b9eb6493cff96945783342a2bf
+<!-- /sha256 -->
+
+Check your download with `sha256sum TVHome.apk` and compare.
 
 ## Build
 
