@@ -5,7 +5,10 @@ use jni::JNIEnv;
 /// Saved apps first, in their saved order, then new ones in the order given.
 pub fn arrange(saved: &str, installed: &str) -> String {
     let installed: Vec<&str> = installed.split(',').collect();
-    let mut result: Vec<&str> = saved.split(',').filter(|id| installed.contains(id)).collect();
+    let mut result: Vec<&str> = saved
+        .split(',')
+        .filter(|id| installed.contains(id))
+        .collect();
     let mut seen = std::collections::HashSet::new();
     result.retain(|id| seen.insert(*id));
     for id in installed {
@@ -32,12 +35,17 @@ fn read(env: &mut JNIEnv, value: &JString) -> String {
 }
 
 fn write(env: &mut JNIEnv, value: String) -> jstring {
-    env.new_string(value).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    env.new_string(value)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_tudorioan1_tvhome_Core_arrange(
-    mut env: JNIEnv, _: JClass, saved: JString, installed: JString,
+    mut env: JNIEnv,
+    _: JClass,
+    saved: JString,
+    installed: JString,
 ) -> jstring {
     let result = arrange(&read(&mut env, &saved), &read(&mut env, &installed));
     write(&mut env, result)
@@ -45,7 +53,11 @@ pub extern "system" fn Java_com_tudorioan1_tvhome_Core_arrange(
 
 #[no_mangle]
 pub extern "system" fn Java_com_tudorioan1_tvhome_Core_move(
-    mut env: JNIEnv, _: JClass, list: JString, id: JString, step: jint,
+    mut env: JNIEnv,
+    _: JClass,
+    list: JString,
+    id: JString,
+    step: jint,
 ) -> jstring {
     let result = shift(&read(&mut env, &list), &read(&mut env, &id), step);
     write(&mut env, result)
@@ -60,7 +72,12 @@ fn pass(src: &[u32], dst: &mut [u32], width: usize, height: usize, radius: usize
     let n = 2 * radius as u32 + 1;
     let parts = |p: u32| {
         let a = p >> 24;
-        [((p >> 16) & 255) * a, ((p >> 8) & 255) * a, (p & 255) * a, a]
+        [
+            ((p >> 16) & 255) * a,
+            ((p >> 8) & 255) * a,
+            (p & 255) * a,
+            a,
+        ]
     };
     for y in 0..height {
         let row = &src[y * width..(y + 1) * width];
@@ -74,10 +91,8 @@ fn pass(src: &[u32], dst: &mut [u32], width: usize, height: usize, radius: usize
         for x in 0..width {
             let [red, green, blue, alpha] = sum;
             let colour = |c: u32| (c + alpha / 2).checked_div(alpha).unwrap_or(0);
-            dst[x * height + y] = ((alpha + n / 2) / n) << 24
-                | colour(red) << 16
-                | colour(green) << 8
-                | colour(blue);
+            dst[x * height + y] =
+                ((alpha + n / 2) / n) << 24 | colour(red) << 16 | colour(green) << 8 | colour(blue);
             let (add, drop) = (at(x as isize + r + 1), at(x as isize - r));
             for (i, s) in sum.iter_mut().enumerate() {
                 *s = *s + add[i] - drop[i];
@@ -106,12 +121,21 @@ pub fn box_blur(pixels: &mut [u32], width: usize, radius: usize) -> bool {
 
 /// Replaces the ids of `full` that are in `visible` with `visible`, in its order.
 pub fn merge(full: &str, visible: &str) -> String {
-    let ids = |list: &'_ str| list.split(',').filter(|id| !id.is_empty()).map(String::from).collect::<Vec<_>>();
+    let ids = |list: &'_ str| {
+        list.split(',')
+            .filter(|id| !id.is_empty())
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
     let visible = ids(visible);
     let mut next = visible.iter();
     let mut result: Vec<String> = Vec::new();
     for id in ids(full) {
-        let id = if visible.contains(&id) { next.next().cloned() } else { Some(id) };
+        let id = if visible.contains(&id) {
+            next.next().cloned()
+        } else {
+            Some(id)
+        };
         if let Some(id) = id {
             if !result.contains(&id) {
                 result.push(id);
@@ -128,7 +152,10 @@ pub fn merge(full: &str, visible: &str) -> String {
 
 #[no_mangle]
 pub extern "system" fn Java_com_tudorioan1_tvhome_Core_merge(
-    mut env: JNIEnv, _: JClass, full: JString, visible: JString,
+    mut env: JNIEnv,
+    _: JClass,
+    full: JString,
+    visible: JString,
 ) -> jstring {
     let result = merge(&read(&mut env, &full), &read(&mut env, &visible));
     write(&mut env, result)
@@ -136,7 +163,11 @@ pub extern "system" fn Java_com_tudorioan1_tvhome_Core_merge(
 
 #[no_mangle]
 pub extern "system" fn Java_com_tudorioan1_tvhome_Core_blur(
-    env: JNIEnv, _: JClass, array: jni::objects::JIntArray, width: jint, radius: jint,
+    env: JNIEnv,
+    _: JClass,
+    array: jni::objects::JIntArray,
+    width: jint,
+    radius: jint,
 ) {
     let len = env.get_array_length(&array).unwrap_or(0).max(0) as usize;
     let mut buffer = vec![0; len];
