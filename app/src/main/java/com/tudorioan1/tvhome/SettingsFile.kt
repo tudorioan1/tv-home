@@ -1,12 +1,10 @@
 package com.tudorioan1.tvhome
 
 import android.content.SharedPreferences
-import android.os.Environment
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
-/** Saves the launcher settings to Download/tvhome-settings.json, which survives a reinstall. */
+/** The JSON format of a settings backup. */
 object SettingsFile {
     private val switches = listOf(
         "animations", "fahrenheit", "iconsOnly", "listView", "noNotePrompt",
@@ -18,23 +16,21 @@ object SettingsFile {
     )
     private val texts = listOf("order", "dock", "place", "lat", "lon")
 
-    @Suppress("DEPRECATION")
-    val file: File
-        get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "tvhome-settings.json")
-
-    fun save(prefs: SharedPreferences) {
+    fun export(prefs: SharedPreferences): String {
         val json = JSONObject()
         val all = prefs.all
         (switches + numbers.keys + texts).forEach { key -> all[key]?.let { json.put(key, it) } }
         (all["hidden"] as? Set<*>)?.let { json.put("hidden", JSONArray(it.toList())) }
-        file.parentFile?.mkdirs()
-        file.writeText(json.toString(2))
+        return json.toString(2)
     }
 
-    /** Reads the whole file before changing anything; unknown or out of range values are ignored. */
-    fun restore(prefs: SharedPreferences) {
-        val json = JSONObject(file.readText())
-        val editor = prefs.edit().clear()
+    /** Replaces only the settings that belong to a backup; everything else in [prefs] stays. */
+    fun restore(prefs: SharedPreferences, content: String) {
+        val json = JSONObject(content)
+        val keys = switches + numbers.keys + texts + "hidden"
+        require(keys.any(json::has)) { "Not a TV Home backup" }
+        val editor = prefs.edit()
+        keys.forEach { editor.remove(it) }
         switches.filter(json::has).forEach { editor.putBoolean(it, json.getBoolean(it)) }
         numbers.filterKeys(json::has).forEach { (key, range) ->
             editor.putInt(key, json.getInt(key).coerceIn(range.first, range.last))

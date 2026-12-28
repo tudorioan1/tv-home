@@ -1,10 +1,8 @@
 package com.tudorioan1.tvhome
 
-import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
-import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -13,7 +11,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
-import android.graphics.drawable.ColorDrawable
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,8 +18,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -37,20 +32,19 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.Window
-import android.view.WindowManager
 import android.widget.*
 
 private class App(val id: String, val name: String, val art: Drawable, val wide: Boolean, val icon: Drawable, val intent: Intent)
 
 private const val HOME_REQUEST = 1
-private const val STORAGE_REQUEST = 2
 
 class MainActivity : Activity() {
     private lateinit var grid: LinearLayout
     private lateinit var title: TextView
     private lateinit var greeting: TextView
     private lateinit var network: TextView
+    private lateinit var networkIndicator: NetworkIndicator
+    private val backup by lazy { BackupController(this, prefs) { restartLauncher() } }
     private val pills = mutableListOf<Pair<TextView, String>>()
     private lateinit var wallpaper: Wallpapers
     private lateinit var weather: Weather
@@ -205,6 +199,10 @@ class MainActivity : Activity() {
         header.addView(pill("Inputs", R.drawable.ic_input) { showInputs() })
         network = pill("Network", R.drawable.ic_wifi) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
         header.addView(network)
+        networkIndicator = NetworkIndicator(this, network) { label ->
+            pills[1] = network to label
+            styleTopButtons()
+        }
         header.addView(pill("Settings", R.drawable.ic_settings, { showLauncherSettings() }) {
             open(Intent(Settings.ACTION_SETTINGS))
         })
@@ -354,16 +352,8 @@ class MainActivity : Activity() {
         Notifications.store(this).registerOnSharedPreferenceChangeListener(notesChanged)
         updateBell()
         updateStats()
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
-        val (label, icon) = when {
-            caps == null -> "Offline" to R.drawable.ic_offline
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet" to R.drawable.ic_ethernet
-            else -> "Wi-Fi" to R.drawable.ic_wifi
-        }
-        pills[1] = network to label
-        network.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
         styleTopButtons()
+        networkIndicator.start()
         apps = loadApps()
         showApps()
         promptForDefault()
@@ -382,6 +372,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         unregisterReceiver(timeTick)
+        networkIndicator.stop()
         Notifications.store(this).unregisterOnSharedPreferenceChangeListener(notesChanged)
         moving = null
     }
@@ -840,77 +831,8 @@ class MainActivity : Activity() {
             .onFailure { Toast.makeText(this, "Can't open this", Toast.LENGTH_SHORT).show() }
     }
 
-    /** Side panel: OK changes a choice, Left and Right move a slider. Changes apply at once. */
     private fun showLauncherSettings() {
-        val panel = Dialog(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
-        }
-        var selected = 0
-        fun build() {
-            list.removeAllViews()
-            val rows = mutableListOf<View>()
-            list.addView(text(24f, "Settings").apply {
-                fontVariationSettings = "'wght' 500"
-                setPadding(dp(14), 0, 0, dp(4))
-            })
-            fun section(name: String) = list.addView(text(11f, name.uppercase()).apply {
-                alpha = 0.7f
-                fontVariationSettings = "'wght' 500"
-                letterSpacing = 0.12f
-                setPadding(dp(14), dp(18), 0, dp(6))
-            })
-            fun item(label: String, value: String, step: ((Int) -> Unit)? = null, click: () -> Unit = {}) {
-                val index = rows.size
-                val name = text(15f, label).apply { fontVariationSettings = "'wght' 400" }
-                val state = text(14f, if (step != null) "‹  $value  ›" else value).apply {
-                    fontVariationSettings = "'wght' 400"
-                }
-                val row = LinearLayout(this).apply {
-                    setPadding(dp(14), dp(11), dp(14), dp(11))
-                    gravity = Gravity.CENTER_VERTICAL
-                    isFocusable = true
-                    addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(state)
-                    setOnFocusChangeListener { v, on ->
-                        if (on) selected = index
-                        v.background = if (on) rounded(Color.WHITE) else null
-                        name.setTextColor(if (on) Color.BLACK else Color.WHITE)
-                        state.setTextColor(if (on) Color.BLACK else Color.LTGRAY)
-                    }
-                    setOnClickListener {
-                        click()
-                        build()
-                    }
-                    if (step != null) setOnKeyListener { _, code, event ->
-                        val direction = when (code) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> -1
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-                            else -> 0
-                        }
-                        if (direction != 0 && event.action == KeyEvent.ACTION_DOWN) {
-                            step(direction)
-                            build()
-                        }
-                        direction != 0
-                    }
-                }
-                rows.add(row)
-                list.addView(row, LinearLayout.LayoutParams(-1, -2))
-            }
-            /** Shows the current option; OK opens a list of all of them. */
-            fun choice(label: String, options: List<String>, current: Int, set: (Int) -> Unit) =
-                item(label, options[current]) {
-                    AlertDialog.Builder(this)
-                        .setTitle(label)
-                        .setSingleChoiceItems(options.toTypedArray(), current) { dialog, i ->
-                            set(i)
-                            dialog.dismiss()
-                            build()
-                        }
-                        .show()
-                }
+        SettingsPanel(this, font) {
             val offOn = listOf("Off", "On")
 
             section("Layout")
@@ -962,10 +884,10 @@ class MainActivity : Activity() {
             choice("Weather", offOn, if (weather.enabled) 1 else 0) {
                 weather.enabled = it == 1
                 updateWeather()
-                if (weather.enabled && weather.place.isEmpty()) pickLocation { build() }
+                if (weather.enabled && weather.place.isEmpty()) pickLocation { rebuild() }
             }
             if (weather.enabled) {
-                item("Location", weather.place.substringBefore(",").ifEmpty { "Not set" }) { pickLocation { build() } }
+                item("Location", weather.place.substringBefore(",").ifEmpty { "Not set" }) { pickLocation { rebuild() } }
                 choice("Temperature unit", listOf("Celsius", "Fahrenheit"), if (weather.fahrenheit) 1 else 0) {
                     weather.fahrenheit = it == 1
                     updateWeather()
@@ -982,83 +904,15 @@ class MainActivity : Activity() {
             }
             item("Default launcher", if (isDefault()) "Yes" else "Set") {
                 if (!isDefault()) {
-                    panel.dismiss()
+                    dismiss()
                     requestDefault()
                 }
             }
-            item("Save settings", "") { withStorage { saveSettings() } }
-            item("Restore settings", "") { withStorage { restoreSettings() } }
+            item("Save settings", "") { backup.save() }
+            item("Restore settings", "") { backup.restore() }
             item("Restart launcher", "") { restartLauncher() }
             item("About", "") { showAbout() }
-            rows[selected.coerceAtMost(rows.lastIndex)].requestFocus()
-        }
-        panel.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        panel.setContentView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(0xF2161619.toInt())
-            addView(list)
-        })
-        build()
-        panel.show()
-        panel.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setGravity(Gravity.END)
-            setLayout(dp(360), -1)
-        }
-    }
-
-    private var storageAction: (() -> Unit)? = null
-
-    /** The settings file is outside the app's folder, so it needs a storage permission. */
-    private fun withStorage(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (Environment.isExternalStorageManager()) return action()
-            val screen = Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.fromParts("package", packageName, null),
-            )
-            if (runCatching { startActivity(screen) }.isSuccess) {
-                toast("Allow access, then choose the option again")
-            } else {
-                AlertDialog.Builder(this)
-                    .setTitle("Allow with ADB")
-                    .setMessage("adb shell appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
-                    .setPositiveButton("OK", null)
-                    .show()
-            }
-        } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-            action()
-        } else {
-            storageAction = action
-            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_REQUEST)
-        }
-    }
-
-    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
-        super.onRequestPermissionsResult(request, permissions, results)
-        if (request != STORAGE_REQUEST) return
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) storageAction?.invoke()
-        storageAction = null
-    }
-
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-
-    private fun saveSettings() {
-        val saved = runCatching { SettingsFile.save(prefs) }.isSuccess
-        toast(if (saved) "Saved to Download/tvhome-settings.json" else "Could not save the settings")
-    }
-
-    private fun restoreSettings() {
-        if (!SettingsFile.file.exists()) return toast("No saved settings in Download")
-        AlertDialog.Builder(this)
-            .setTitle("Replace the current settings with the saved ones?")
-            .setPositiveButton("Restore") { _, _ ->
-                if (runCatching { SettingsFile.restore(prefs) }.isSuccess) restartLauncher()
-                else toast("The settings file can't be read")
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }.show()
     }
 
     private fun restartLauncher() {
@@ -1126,6 +980,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Activity")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
+        if (backup.onResult(request, result, data)) return
         if (request == HOME_REQUEST && result != RESULT_OK && !isDefault()) openHomeSettings()
     }
 
