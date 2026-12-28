@@ -915,6 +915,11 @@ class MainActivity : Activity() {
         }.show()
     }
 
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        backup.onPermissionResult(request, results)
+    }
+
     private fun restartLauncher() {
         startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
         Runtime.getRuntime().exit(0)
@@ -980,7 +985,6 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Activity")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
-        if (backup.onResult(request, result, data)) return
         if (request == HOME_REQUEST && result != RESULT_OK && !isDefault()) openHomeSettings()
     }
 

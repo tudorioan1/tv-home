@@ -1,92 +1,86 @@
 package com.tudorioan1.tvhome
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.widget.Toast
 import java.io.File
 
-private const val SAVE_REQUEST = 3
-private const val OPEN_REQUEST = 4
+private const val STORAGE_REQUEST = 3
+private const val FOLDER = "tv-home-data"
 private const val NAME = "tvhome-settings.json"
 
-/**
- * Saves and restores settings with the system file picker. TVs without one use the app's own
- * folder, which needs no permission but is deleted on uninstall.
- */
+/** Keeps the backup in Download/tv-home-data, which stays on the TV after a reinstall. */
 class BackupController(
     private val activity: Activity,
     private val prefs: SharedPreferences,
     private val onRestored: () -> Unit,
 ) {
-    private val local get() = activity.getExternalFilesDir(null)?.let { File(it, NAME) }
+    private var pending: (() -> Unit)? = null
 
-    fun save() {
-        val picker = Intent(Intent.ACTION_CREATE_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/json")
-            .putExtra(Intent.EXTRA_TITLE, NAME)
-        if (launch(picker, SAVE_REQUEST)) return
-        val done = runCatching { local!!.writeText(SettingsFile.export(prefs)) }.isSuccess
-        show(
-            "Save settings",
-            if (done) {
-                "This TV has no file picker. Saved to ${local?.path}\n\n" +
-                    "Uninstalling deletes this file, so copy it first with adb pull."
-            } else "Could not save the settings"
-        )
+    @Suppress("DEPRECATION")
+    private val file
+        get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "$FOLDER/$NAME")
+
+    fun save() = withStorage {
+        val done = runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(SettingsFile.export(prefs))
+        }.isSuccess
+        toast(if (done) "Saved to Download/$FOLDER" else "Could not save the settings")
     }
 
-    fun restore() {
-        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*")
-        if (launch(picker, OPEN_REQUEST)) return
-        val file = local?.takeIf { it.exists() }
-        if (file == null) {
-            show("Restore settings", "This TV has no file picker. Copy the backup with adb push to ${local?.path}")
-        } else confirm { file.readText() }
-    }
-
-    /** Returns true when the result belonged to the backup. */
-    fun onResult(request: Int, result: Int, data: Intent?): Boolean {
-        if (request != SAVE_REQUEST && request != OPEN_REQUEST) return false
-        val uri: Uri = data?.data?.takeIf { result == Activity.RESULT_OK } ?: return true
-        if (request == SAVE_REQUEST) {
-            val done = runCatching {
-                activity.contentResolver.openOutputStream(uri, "wt")!!.use {
-                    it.write(SettingsFile.export(prefs).toByteArray())
-                }
-            }.isSuccess
-            toast(if (done) "Settings saved" else "Could not save the settings")
+    fun restore() = withStorage {
+        if (!file.exists()) {
+            toast("No backup in Download/$FOLDER")
         } else {
-            confirm { activity.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
+            AlertDialog.Builder(activity)
+                .setTitle("Replace the current settings with the saved ones?")
+                .setPositiveButton("Restore") { _, _ ->
+                    if (runCatching { SettingsFile.restore(prefs, file.readText()) }.isSuccess) onRestored()
+                    else toast("The backup can't be read")
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
-        return true
     }
 
-    /** Some TVs answer the picker intent with a stub that does nothing. */
-    private fun launch(picker: Intent, request: Int): Boolean {
-        val handler = activity.packageManager.resolveActivity(picker, 0)?.activityInfo?.packageName
-        if (handler == null || handler.contains("stubs")) return false
-        return runCatching { activity.startActivityForResult(picker, request) }.isSuccess
+    fun onPermissionResult(request: Int, results: IntArray) {
+        if (request != STORAGE_REQUEST) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) pending?.invoke()
+        pending = null
     }
 
-    private fun confirm(read: () -> String) {
-        AlertDialog.Builder(activity)
-            .setTitle("Replace the current settings with the saved ones?")
-            .setPositiveButton("Restore") { _, _ ->
-                if (runCatching { SettingsFile.restore(prefs, read()) }.isSuccess) onRestored()
-                else toast("The settings file can't be read")
+    /** Reading the file after a reinstall needs storage access. */
+    private fun withStorage(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) return action()
+            val screen = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.fromParts("package", activity.packageName, null),
+            )
+            if (runCatching { activity.startActivity(screen) }.isSuccess) {
+                toast("Allow access, then choose the option again")
+            } else {
+                AlertDialog.Builder(activity)
+                    .setTitle("Allow with ADB")
+                    .setMessage("adb shell appops set ${activity.packageName} MANAGE_EXTERNAL_STORAGE allow")
+                    .setPositiveButton("OK", null)
+                    .show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun show(title: String, message: String) {
-        AlertDialog.Builder(activity).setTitle(title).setMessage(message).setPositiveButton("OK", null).show()
+        } else if (activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+            action()
+        } else {
+            pending = action
+            activity.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_REQUEST)
+        }
     }
 
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
