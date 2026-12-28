@@ -59,7 +59,7 @@ Initially, the first apps in your order form the dock. To move an app, choose Mo
 - Android SDK: platform 34, build-tools 34.0.0 and an NDK
 - Rust (rustup) and cargo-ndk
 
-## Download the latest official APK
+## Download
 
 [![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/tudorioan1/tv-home/releases/latest/download/TVHome.apk)
 
@@ -129,3 +129,11 @@ Some TVs do not support notification listeners.
 ## More options
 
 The settings menu also offers top bar opacity, clock seconds, a RAM and storage line, and many other settings. The "+" button appears in the dock only while it has a free place.
+
+## Save and restore settings
+
+Settings > Save settings writes `Download/tvhome-settings.json` on the TV, which stays after a reinstall. Restore settings reads it back. Android asks for storage access; if the TV has no screen for it:
+
+    adb shell appops set com.tudorioan1.tvhome MANAGE_EXTERNAL_STORAGE allow
+
+The file holds your app order, hidden apps and weather location.

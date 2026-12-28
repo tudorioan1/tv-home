@@ -1,5 +1,6 @@
 package com.tudorioan1.tvhome
 
+import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlertDialog
@@ -43,6 +44,7 @@ import android.widget.*
 private class App(val id: String, val name: String, val art: Drawable, val wide: Boolean, val icon: Drawable, val intent: Intent)
 
 private const val HOME_REQUEST = 1
+private const val STORAGE_REQUEST = 2
 
 class MainActivity : Activity() {
     private lateinit var grid: LinearLayout
@@ -984,6 +986,8 @@ class MainActivity : Activity() {
                     requestDefault()
                 }
             }
+            item("Save settings", "") { withStorage { saveSettings() } }
+            item("Restore settings", "") { withStorage { restoreSettings() } }
             item("Restart launcher", "") { restartLauncher() }
             item("About", "") { showAbout() }
             rows[selected.coerceAtMost(rows.lastIndex)].requestFocus()
@@ -1002,6 +1006,59 @@ class MainActivity : Activity() {
             setGravity(Gravity.END)
             setLayout(dp(360), -1)
         }
+    }
+
+    private var storageAction: (() -> Unit)? = null
+
+    /** The settings file is outside the app's folder, so it needs a storage permission. */
+    private fun withStorage(action: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) return action()
+            val screen = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.fromParts("package", packageName, null),
+            )
+            if (runCatching { startActivity(screen) }.isSuccess) {
+                toast("Allow access, then choose the option again")
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Allow with ADB")
+                    .setMessage("adb shell appops set $packageName MANAGE_EXTERNAL_STORAGE allow")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+            action()
+        } else {
+            storageAction = action
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE_REQUEST)
+        }
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request != STORAGE_REQUEST) return
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) storageAction?.invoke()
+        storageAction = null
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun saveSettings() {
+        val saved = runCatching { SettingsFile.save(prefs) }.isSuccess
+        toast(if (saved) "Saved to Download/tvhome-settings.json" else "Could not save the settings")
+    }
+
+    private fun restoreSettings() {
+        if (!SettingsFile.file.exists()) return toast("No saved settings in Download")
+        AlertDialog.Builder(this)
+            .setTitle("Replace the current settings with the saved ones?")
+            .setPositiveButton("Restore") { _, _ ->
+                if (runCatching { SettingsFile.restore(prefs) }.isSuccess) restartLauncher()
+                else toast("The settings file can't be read")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun restartLauncher() {
