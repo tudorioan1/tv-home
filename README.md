@@ -120,10 +120,10 @@ Some TVs still force the stock launcher.
 Optional and off by default. Turn it on in Settings and search for your city. [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0); the free API is for non-commercial use and needs no key. The city you type and its coordinates are sent to Open-Meteo.
 
 ## Settings backup
- 
-Use Save settings and Restore settings in Launcher settings. On TVs without a file picker, the backup is kept in the app's folder and **deleted on uninstall**, so copy it first:
- 
-    adb pull /sdcard/Android/data/com.tudorioan1.tvhome/files/tvhome-settings.json
+
+Save settings and Restore settings use `Download/tv-home-data/`, which stays after a reinstall. Allow storage access when asked, or with ADB (needed again after a reinstall):
+
+    adb shell appops set com.tudorioan1.tvhome MANAGE_EXTERNAL_STORAGE allow
 
 ## Your own wallpapers
 
@@ -151,5 +151,8 @@ The settings menu also offers top bar opacity, clock seconds, a RAM and storage 
 Settings > Save settings writes `Download/tvhome-settings.json` on the TV, which stays after a reinstall. Restore settings reads it back. Android asks for storage access; if the TV has no screen for it:
 
     adb shell appops set com.tudorioan1.tvhome MANAGE_EXTERNAL_STORAGE allow
+
+The file holds your app order, hidden apps and weather location.
+
 
 The file holds your app order, hidden apps and weather location.
