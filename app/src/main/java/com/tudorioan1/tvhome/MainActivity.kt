@@ -95,6 +95,8 @@ class MainActivity : Activity() {
         set(value) = prefs.edit().putBoolean("stats", value).apply()
     // Kept in a field: SharedPreferences only holds listeners weakly.
     private val notesChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> updateBell() }
+    /** Every launchable app, hidden ones included, by name. */
+    private var installed = listOf<String>()
     private var savedDock: List<String>?
         get() = prefs.getString("dock", null)?.split(",")?.filter { it.isNotEmpty() }
         set(value) = prefs.edit().putString("dock", value?.joinToString(",")).apply()
@@ -575,26 +577,33 @@ class MainActivity : Activity() {
         }
         if (event.action == KeyEvent.ACTION_DOWN && step != 0) {
             if (page == 0) {
-                savedDock = Core.move(dockIds().joinToString(","), id, step).split(",")
+                val moved = Core.move(dockIds().joinToString(","), id, step)
+                savedDock = Core.merge(fullDock().joinToString(","), moved).split(",")
             } else {
                 val ids = Core.move(apps.joinToString(",") { it.id }, id, step)
                 val byId = apps.associateBy { it.id }
                 apps = ids.split(",").mapNotNull { byId[it] }
-                order = apps.map { it.id }
+                // Hidden apps keep their places in the saved order.
+                val full = Core.arrange(order.joinToString(","), installed.joinToString(","))
+                order = Core.merge(full, apps.joinToString(",") { it.id }).split(",")
             }
             showApps()
         }
         return true
     }
 
-    /** Installed apps in the dock; before the first change, the first apps of the list. */
+    /** The saved dock without uninstalled apps; hidden apps stay in it. */
+    private fun fullDock(): List<String> =
+        savedDock?.filter { it in installed }?.distinct() ?: apps.take(columns).map { it.id }
+
+    /** What the dock shows. */
     private fun dockIds(): List<String> {
-        val installed = apps.map { it.id }
-        return (savedDock?.filter { it in installed } ?: installed).take(columns)
+        val visible = apps.map { it.id }.toSet()
+        return fullDock().filter { it in visible }.take(columns)
     }
 
     private fun removeFromDock(id: String) {
-        savedDock = dockIds() - id
+        savedDock = fullDock() - id
         showApps()
     }
 
@@ -602,7 +611,7 @@ class MainActivity : Activity() {
     private fun addToDock(id: String) {
         val dock = dockIds()
         if (dock.size < columns) {
-            savedDock = dock + id
+            savedDock = fullDock() - id + id
             showApps()
             Toast.makeText(this, "Added to dock", Toast.LENGTH_SHORT).show()
             return
@@ -611,7 +620,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Dock is full. Replace which app?")
             .setItems(names.toTypedArray()) { _, i ->
-                savedDock = dock.toMutableList().also { it[i] = id }
+                savedDock = (fullDock() - id).map { if (it == dock[i]) id else it }
                 showApps()
             }
             .show()
@@ -671,7 +680,6 @@ class MainActivity : Activity() {
                 val tvApp = packageManager.getLeanbackLaunchIntentForPackage(it.activityInfo.packageName) != null
                 tvApp || !system
             }
-            .filter { it.activityInfo.packageName !in hidden }
             .distinctBy { it.activityInfo.packageName }
             .filter { it.activityInfo.packageName != packageName }
             .map {
@@ -685,9 +693,10 @@ class MainActivity : Activity() {
             .sortedBy { it.name.lowercase() }
             .let { found ->
                 val byId = found.associateBy { it.id }
-                Core.arrange(order.joinToString(","), found.joinToString(",") { it.id })
+                Core.arrange(order.joinToString(","), found.map { it.id }.also { installed = it }.joinToString(","))
                     .split(",")
                     .mapNotNull { byId[it] }
+                    .filter { it.id !in hidden }
             }
 
     private fun showApps() {
@@ -1003,6 +1012,12 @@ class MainActivity : Activity() {
     private fun canUninstall(id: String) = runCatching {
         packageManager.getApplicationInfo(id, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
     }.getOrDefault(false)
+
+    override fun onDestroy() {
+        wallpaper.close()
+        weather.close()
+        super.onDestroy()
+    }
 
     private fun isDefault(): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

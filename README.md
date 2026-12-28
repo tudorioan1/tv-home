@@ -62,7 +62,7 @@ Initially, the first apps in your order form the dock. To move an app, choose Mo
 ## Build
 
     rustup target add armv7-linux-androideabi aarch64-linux-android
-    cargo install cargo-ndk
+    cargo install cargo-ndk --version 4.1.2 --locked
     echo "sdk.dir=$HOME/Android/Sdk" > local.properties
     ./build.sh
 

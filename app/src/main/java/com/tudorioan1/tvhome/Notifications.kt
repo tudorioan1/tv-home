@@ -25,7 +25,8 @@ class Notifications : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return
-        posted.notification.contentIntent?.let { intents[posted.key] = it }
+        val intent = posted.notification.contentIntent
+        if (intent != null) intents[posted.key] = intent else intents.remove(posted.key)
         val note = Note(posted.key, posted.packageName, title, text)
         write(this, (listOf(note) + read(this).filter { it.key != note.key }).take(4))
     }
@@ -47,6 +48,8 @@ class Notifications : NotificationListenerService() {
         }.getOrDefault(emptyList())
 
         fun write(context: Context, notes: List<Note>) {
+            // Drop tap actions of notifications that left the history.
+            intents.keys.retainAll(notes.map { it.key }.toSet())
             val array = JSONArray()
             notes.forEach {
                 array.put(JSONObject().put("key", it.key).put("app", it.app).put("title", it.title).put("text", it.text))

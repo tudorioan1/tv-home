@@ -11,9 +11,19 @@ import kotlin.math.roundToInt
 class Place(val label: String, val latitude: Double, val longitude: Double)
 
 /** Current weather from Open-Meteo (free for non-commercial use, no key). Calls [changed] on a worker thread. */
-class Weather(private val prefs: SharedPreferences, private val changed: () -> Unit) {
+class Weather(private val prefs: SharedPreferences, private var changed: (() -> Unit)?) {
     private val worker = Executors.newSingleThreadExecutor()
     private var lastTry = 0L
+    @Volatile private var closed = false
+    @Volatile private var onResults: ((List<Place>?) -> Unit)? = null
+
+    /** Call from onDestroy: drops queued work and releases the callbacks into the Activity. */
+    fun close() {
+        closed = true
+        changed = null
+        onResults = null
+        worker.shutdownNow()
+    }
 
     var enabled: Boolean
         get() = prefs.getBoolean("weather", false)
@@ -71,7 +81,7 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
     /** Fetches every 30 minutes; after a failure it waits a minute before trying again. */
     fun refresh() {
         val now = System.currentTimeMillis()
-        if (!enabled || place.isEmpty() || now - lastTry < 60_000) return
+        if (closed || !enabled || place.isEmpty() || now - lastTry < 60_000) return
         if (now - prefs.getLong("fetched", 0) < 30 * 60_000) return
         lastTry = now
         val lat = prefs.getString("lat", "")
@@ -87,14 +97,17 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
                     .putInt("isDay", current.getInt("is_day"))
                     .putLong("fetched", System.currentTimeMillis())
                     .apply()
-                changed()
+                changed?.invoke()
             }
         }
     }
 
     /** Calls [done] on a worker thread; null means the request failed. */
-    fun search(name: String, done: (List<Place>?) -> Unit) = worker.execute {
-        done(runCatching {
+    fun search(name: String, done: (List<Place>?) -> Unit) {
+        if (closed) return
+        onResults = done // only the latest search reports back
+        worker.execute {
+        val found = runCatching {
             val results = get("https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name=" +
                 URLEncoder.encode(name, "UTF-8")).optJSONArray("results")
             (0 until (results?.length() ?: 0)).map {
@@ -103,7 +116,9 @@ class Weather(private val prefs: SharedPreferences, private val changed: () -> U
                     .map { key -> item.optString(key) }.filter { part -> part.isNotEmpty() }.joinToString(", ")
                 Place(label, item.getDouble("latitude"), item.getDouble("longitude"))
             }
-        }.getOrNull())
+        }.getOrNull()
+        if (onResults === done) onResults?.invoke(found)
+        }
     }
 
     private fun get(address: String): JSONObject {

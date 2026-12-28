@@ -12,6 +12,13 @@ class Wallpapers(private val context: Context, private val view: ImageView, priv
     private val files = context.assets.list("wallpapers").orEmpty()
     private val worker = Executors.newSingleThreadExecutor()
     private var shown = ""
+    @Volatile private var closed = false
+
+    /** Call from onDestroy: drops queued work and ignores a decode that is still running. */
+    fun close() {
+        closed = true
+        worker.shutdownNow()
+    }
 
     var shuffle: Boolean
         get() = prefs.getBoolean("shuffle", false)
@@ -28,6 +35,7 @@ class Wallpapers(private val context: Context, private val view: ImageView, priv
 
     /** Cheap to call often: it only decodes when the picture or the blur changes. */
     fun update() {
+        if (closed) return
         view.alpha = opacity / 10f
         if (!shuffle || files.isEmpty()) {
             shown = ""
@@ -51,8 +59,8 @@ class Wallpapers(private val context: Context, private val view: ImageView, priv
         if (key == shown) return
         shown = key
         worker.execute {
-            val bitmap = load(files[index], radius)
-            view.post { if (shown == key) view.setImageBitmap(bitmap) }
+            val bitmap = runCatching { load(files[index], radius) }.getOrNull()
+            if (!closed) view.post { if (!closed && shown == key) view.setImageBitmap(bitmap) }
         }
     }
 
