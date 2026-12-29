@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.pm.ApplicationInfo
@@ -132,6 +133,35 @@ class MainActivity : Activity() {
         cornerRadius = dp(14).toFloat()
     }
 
+    private lateinit var scaledRoot: View
+    private var uiScale: Int
+        get() = prefs.getInt("uiScale", 100)
+        set(value) = prefs.edit().putInt("uiScale", value).apply()
+    private var fontSize: Int
+        get() = prefs.getInt("fontSize", 100)
+        set(value) = prefs.edit().putInt("fontSize", value).apply()
+
+    /** The font size applies to every text, dialogs included. */
+    override fun attachBaseContext(base: Context) {
+        val percent = base.getSharedPreferences("home", MODE_PRIVATE).getInt("fontSize", 100)
+        val config = Configuration(base.resources.configuration)
+        config.fontScale *= percent / 100f
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
+    /** Lays the pages out larger or smaller than the screen, then scales them to fill it. */
+    private fun applyUiScale() {
+        val scale = uiScale / 100f
+        val metrics = resources.displayMetrics
+        scaledRoot.layoutParams = FrameLayout.LayoutParams(
+            (metrics.widthPixels / scale).toInt(), (metrics.heightPixels / scale).toInt()
+        )
+        scaledRoot.pivotX = 0f
+        scaledRoot.pivotY = 0f
+        scaledRoot.scaleX = scale
+        scaledRoot.scaleY = scale
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val root = LinearLayout(this).apply {
@@ -169,7 +199,7 @@ class MainActivity : Activity() {
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(LinearLayout(this).apply {
             setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = rounded(0x40202026)
+            background = rounded(0x66202026).apply { setStroke(dp(1), 0x80FFFFFF.toInt()) }
             addView(navButton(0, "Home", R.drawable.ic_home))
             addView(navButton(1, "Apps", R.drawable.ic_apps))
         })
@@ -268,9 +298,11 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             addView(photo, -1, -1)
             addView(root, -1, -1)
+            scaledRoot = root
         })
         wallpaper = Wallpapers(this, photo, prefs)
         applyTopBar()
+        applyUiScale()
         showPage(0)
     }
 
@@ -304,7 +336,7 @@ class MainActivity : Activity() {
         setOnClickListener { showPage(index) }
         // Pages change on OK only, so moving through the header never switches them.
         setOnFocusChangeListener { _, _ -> styleNavigation() }
-        layoutParams = LinearLayout.LayoutParams(dp(44), dp(38))
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(38)).apply { setMargins(dp(3), 0, dp(3), 0) }
         nav.add(this)
     }
 
@@ -699,7 +731,7 @@ class MainActivity : Activity() {
         grid.removeAllViews()
         dockRow.removeAllViews()
         tiles.clear()
-        val available = resources.displayMetrics.widthPixels - dp(108)
+        val available = (resources.displayMetrics.widthPixels / (uiScale / 100f)).toInt() - dp(108)
         val width = available / columns - dp(16)
         val height = width * 9 / 16
         fun cell(w: Int, h: Int) = LinearLayout.LayoutParams(w, h).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) }
@@ -836,7 +868,9 @@ class MainActivity : Activity() {
     }
 
     private fun showLauncherSettings() {
-        SettingsPanel(this, font) {
+        val openedWithFontSize = fontSize
+        // A new font size needs the screen rebuilt, so it applies when the panel closes.
+        SettingsPanel(this, font, onClose = { if (fontSize != openedWithFontSize) recreate() }) {
             val offOn = listOf("Off", "On")
 
             section("Layout")
@@ -871,6 +905,14 @@ class MainActivity : Activity() {
                 applyTopBar()
             }
             choice("Animations", offOn, if (animations) 1 else 0) { animations = it == 1 }
+            item("UI scale", "$uiScale%", { d ->
+                uiScale = (uiScale + d * 5).coerceIn(80, 120)
+                applyUiScale()
+                showApps()
+            })
+            item("Font size (applies on close)", "$fontSize%", { d ->
+                fontSize = (fontSize + d * 5).coerceIn(85, 130)
+            })
             item("Dock opacity", "${dockOpacity * 10}%", { d ->
                 dockOpacity = (dockOpacity + d).coerceIn(0, 10)
                 dockRow.background = dockBackground()

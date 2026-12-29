@@ -13,6 +13,7 @@ object SettingsFile {
     private val numbers = mapOf(
         "columns" to 3..7, "interval" to 0..2, "blur" to 0..10, "opacity" to 0..10,
         "dockOpacity" to 0..10, "topShade" to 0..10, "appsShade" to 0..10,
+        "uiScale" to 80..120, "fontSize" to 85..130,
     )
     private val texts = listOf("order", "dock", "place", "lat", "lon")
 

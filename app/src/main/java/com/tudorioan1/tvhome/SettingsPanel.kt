@@ -20,6 +20,7 @@ import android.widget.TextView
 class SettingsPanel(
     private val activity: Activity,
     private val font: Typeface,
+    private val onClose: () -> Unit = {},
     private val content: SettingsPanel.() -> Unit,
 ) {
     private val dialog = Dialog(activity)
@@ -38,6 +39,7 @@ class SettingsPanel(
             addView(list)
         })
         rebuild()
+        dialog.setOnDismissListener { onClose() }
         dialog.show()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
