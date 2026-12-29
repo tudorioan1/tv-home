@@ -1,4 +1,3 @@
-
 <div align="center">
   <img src="icon.png" width="120" alt="TV Home icon">
 
@@ -16,7 +15,7 @@
 
 <p align="center">
   <img
-    src="https://github.com/user-attachments/assets/5d6e741c-423c-4aaa-8ed2-faa6c40cb5cb"
+    src="https://github.com/user-attachments/assets/0c26dc98-86ea-4561-902a-8b4647452730"
     width="100%"
     alt="TV Home screenshot"
   >
