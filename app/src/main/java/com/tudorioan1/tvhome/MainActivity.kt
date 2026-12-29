@@ -38,6 +38,7 @@ import android.widget.*
 private class App(val id: String, val name: String, val art: Drawable, val wide: Boolean, val icon: Drawable, val intent: Intent)
 
 private const val HOME_REQUEST = 1
+private const val CROWDED_SIZE = 13_000 // UI scale % times font size %, e.g. 110 x 120
 
 class MainActivity : Activity() {
     private lateinit var grid: LinearLayout
@@ -147,6 +148,21 @@ class MainActivity : Activity() {
         val config = Configuration(base.resources.configuration)
         config.fontScale *= percent / 100f
         super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
+    private fun showSizeWarning() {
+        if (isFinishing || !prefs.getBoolean("sizeWarning", false)) return
+        prefs.edit().remove("sizeWarning").apply()
+        AlertDialog.Builder(this)
+            .setTitle("Elements may be too large")
+            .setMessage("At this UI scale and font size, items can overlap or not fit on the screen.")
+            .setPositiveButton("OK", null)
+            .setNegativeButton("Reset to default") { _, _ ->
+                uiScale = 100
+                fontSize = 100
+                recreate()
+            }
+            .show()
     }
 
     /** Lays the pages out larger or smaller than the screen, then scales them to fill it. */
@@ -388,6 +404,7 @@ class MainActivity : Activity() {
         networkIndicator.start()
         apps = loadApps()
         showApps()
+        showSizeWarning()
         promptForDefault()
         if (!promptOpen) promptForNotifications()
     }
@@ -869,8 +886,16 @@ class MainActivity : Activity() {
 
     private fun showLauncherSettings() {
         val openedWithFontSize = fontSize
+        val openedWithScale = uiScale
         // A new font size needs the screen rebuilt, so it applies when the panel closes.
-        SettingsPanel(this, font, onClose = { if (fontSize != openedWithFontSize) recreate() }) {
+        SettingsPanel(this, font, onClose = {
+            val changed = fontSize != openedWithFontSize || uiScale != openedWithScale
+            // Scale and font multiply, so warn about the two together.
+            if (changed && uiScale * fontSize >= CROWDED_SIZE) {
+                prefs.edit().putBoolean("sizeWarning", true).apply()
+            }
+            if (fontSize != openedWithFontSize) recreate() else showSizeWarning()
+        }) {
             val offOn = listOf("Off", "On")
 
             section("Layout")
