@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         header.addView(LinearLayout(this).apply {
             setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = rounded(0x66202026).apply { setStroke(dp(1), 0x80FFFFFF.toInt()) }
+            background = rounded(0x55202026).apply { setStroke(dp(1), 0x38FFFFFF) }
             addView(navButton(0, "Home", R.drawable.ic_home))
             addView(navButton(1, "Apps", R.drawable.ic_apps))
         })
