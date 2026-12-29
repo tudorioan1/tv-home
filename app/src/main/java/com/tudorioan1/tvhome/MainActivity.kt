@@ -794,6 +794,10 @@ class MainActivity : Activity() {
                         focused = app.id
                         showApps()
                     } else if (item == 2) {
+                        // Keep the highlight where the hidden app was: the next app, else the previous one.
+                        val list = pageTiles()
+                        val index = list.indexOfFirst { it.tag == app.id }
+                        focused = (list.getOrNull(index + 1) ?: list.getOrNull(index - 1))?.tag as? String
                         hidden = hidden + app.id
                         apps = loadApps()
                         showApps()
