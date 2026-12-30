@@ -8,7 +8,7 @@ import org.json.JSONObject
 object SettingsFile {
     private val switches = listOf(
         "animations", "fahrenheit", "iconsOnly", "listView", "noNotePrompt",
-        "seconds", "shuffle", "stats", "weather",
+        "seconds", "shuffle", "stats", "weather", "bluetooth", "greetingShown",
     )
     private val numbers = mapOf(
         "columns" to 3..7, "interval" to 0..2, "blur" to 0..10, "opacity" to 0..10,

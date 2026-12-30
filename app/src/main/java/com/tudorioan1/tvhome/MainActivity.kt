@@ -45,6 +45,14 @@ class MainActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var greeting: TextView
     private lateinit var network: TextView
+    private lateinit var bluetoothButton: TextView
+    private val bluetooth by lazy { BluetoothMenu(this, font) }
+    private var showBluetooth: Boolean
+        get() = prefs.getBoolean("bluetooth", false)
+        set(value) = prefs.edit().putBoolean("bluetooth", value).apply()
+    private var showGreeting: Boolean
+        get() = prefs.getBoolean("greetingShown", true)
+        set(value) = prefs.edit().putBoolean("greetingShown", value).apply()
     private lateinit var networkIndicator: NetworkIndicator
     private val backup by lazy { BackupController(this, prefs) { restartLauncher() } }
     private val pills = mutableListOf<Pair<TextView, String>>()
@@ -249,6 +257,10 @@ class MainActivity : Activity() {
             pills[1] = network to label
             styleTopButtons()
         }
+        // Created after Inputs and Network, so their positions in the pill list stay the same.
+        bluetoothButton = pill("BT", R.drawable.ic_bluetooth) { bluetooth.open(bluetoothButton) }
+        bluetoothButton.visibility = if (showBluetooth) View.VISIBLE else View.GONE
+        header.addView(bluetoothButton)
         header.addView(pill("Settings", R.drawable.ic_settings, { showLauncherSettings() }) {
             open(Intent(Settings.ACTION_SETTINGS))
         })
@@ -546,6 +558,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateGreeting() {
+        greeting.visibility = if (showGreeting) View.VISIBLE else View.GONE
         greeting.text = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "GOOD MORNING"
             in 12..17 -> "GOOD AFTERNOON"
@@ -921,11 +934,19 @@ class MainActivity : Activity() {
                 topShade = (topShade + d).coerceIn(0, 10)
                 applyTopBar()
             })
+            choice("Greeting", offOn, if (showGreeting) 1 else 0) {
+                showGreeting = it == 1
+                updateGreeting()
+            }
+            choice("Bluetooth button", offOn, if (showBluetooth) 1 else 0) {
+                showBluetooth = it == 1
+                bluetoothButton.visibility = if (showBluetooth) View.VISIBLE else View.GONE
+            }
             choice("Clock seconds", offOn, if (showSeconds) 1 else 0) {
                 showSeconds = it == 1
                 applyTopBar()
             }
-            choice("RAM and storage", offOn, if (showStats) 1 else 0) {
+            choice("RAM and Storage info", offOn, if (showStats) 1 else 0) {
                 showStats = it == 1
                 applyTopBar()
             }
@@ -989,6 +1010,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
         backup.onPermissionResult(request, results)
+        bluetooth.onPermissionResult(request, results)
     }
 
     private fun restartLauncher() {
