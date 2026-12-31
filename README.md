@@ -65,7 +65,7 @@ Initially, the first apps in your order form the dock. To move an app, choose Mo
 SHA-256 of `TVHome.apk`:
 
 <!-- sha256 -->
-    4e9447304ba857ace3dce68cb77ab8fc9005a144edd0226af19aa27f17f8d78c  TVHome.apk
+    0818cba51ca857bf6bb1c6e9eb2b26354e7a1eb7dfaabf71e749a7d231f6ae13
 <!-- /sha256 -->
 
 Check your download with `sha256sum TVHome.apk` and compare.
