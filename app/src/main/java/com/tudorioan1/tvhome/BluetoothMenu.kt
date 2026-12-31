@@ -114,10 +114,17 @@ class BluetoothMenu(private val activity: Activity, private val font: Typeface) 
         isSingleLine = true
     }
 
+    /** Opens the TV's own pairing screen; the general settings are only the last resort. */
     private fun openSettings(popup: PopupWindow) {
         popup.dismiss()
-        runCatching { activity.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-            .onFailure { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        val screens = listOf(
+            Intent("com.google.android.intent.action.CONNECT_INPUT"),
+            Intent().setClassName("com.android.tv.settings", "com.android.tv.settings.accessories.AddAccessoryActivity"),
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        // Stops at the first screen this TV can open.
+        screens.firstOrNull { runCatching { activity.startActivity(it) }.isSuccess }
     }
 
     // Android has no public call for this; if the hidden one is blocked, the dot stays empty.
