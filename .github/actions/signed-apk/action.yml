@@ -1,0 +1,35 @@
+name: Signed APK
+description: Builds TVHome.apk, signs it, writes the checksum and updates the README.
+inputs:
+  keystore-base64: { required: true }
+  keystore-password: { required: true }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with: { distribution: temurin, java-version: 17 }
+    - name: Android SDK, NDK and Rust
+      shell: bash
+      run: |
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+        rustup toolchain install 1.89.0 --profile minimal --target armv7-linux-androideabi,aarch64-linux-android
+        cargo install cargo-ndk --version 4.1.2 --locked
+    - name: Build and sign
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        KS_PASS: ${{ inputs.keystore-password }}
+      run: |
+        bash gradlew assembleRelease --no-daemon
+        keystore="$RUNNER_TEMP/release.jks"
+        trap 'rm -f "$keystore"' EXIT
+        echo "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+        tools="$ANDROID_HOME/build-tools/34.0.0"
+        "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KS_PASS --out TVHome.apk app/build/outputs/apk/release/app-release-unsigned.apk
+        "$tools/apksigner" verify --print-certs TVHome.apk
+        sha256sum TVHome.apk > TVHome.apk.sha256
+        hash=$(cut -d ' ' -f 1 TVHome.apk.sha256)
+        sed -i "/<!-- sha256 -->/,/<!-- \/sha256 -->/s/^    .*/    $hash/" README.md
+        echo "SHA-256: \`$hash\`" >> "$GITHUB_STEP_SUMMARY"

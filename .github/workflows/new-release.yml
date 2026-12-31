@@ -1,0 +1,39 @@
+name: Build signed APK with new release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without v, for example 1.2.0"
+        required: true
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Use a version like 1.2.0"; exit 1; }
+          if gh release view "v$VERSION" > /dev/null 2>&1; then echo "v$VERSION already exists"; exit 1; fi
+          code=$(grep -oP 'versionCode \K[0-9]+' app/build.gradle)
+          sed -i "s/versionCode $code/versionCode $((code + 1))/; s/versionName '.*'/versionName '$VERSION'/" app/build.gradle
+        shell: bash
+      - uses: ./.github/actions/signed-apk
+        with:
+          keystore-base64: ${{ secrets.KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.KEYSTORE_PASSWORD }}
+      - name: Commit and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release $VERSION" README.md app/build.gradle
+          git push
+          gh release create "v$VERSION" TVHome.apk TVHome.apk.sha256 --target "$(git rev-parse HEAD)" --title "TV Home $VERSION" --generate-notes --latest
